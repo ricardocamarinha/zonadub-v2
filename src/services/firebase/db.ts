@@ -44,12 +44,10 @@ export async function registerProfile(profile: UserProfile): Promise<void> {
     const existing = await tx.get(usernameRef);
     if (existing.exists()) throw new Error('Esse @ já está em uso.');
     tx.set(usernameRef, { uid: profile.uid, createdAt: serverTimestamp() });
-    tx.set(doc(db!, 'users', profile.uid), {
-      ...profile,
-      username,
-      credits: 0,
-      createdAt: serverTimestamp(),
-    });
+    const clean = Object.fromEntries(
+      Object.entries({ ...profile, username, credits: 0 }).filter(([, v]) => v !== undefined),
+    );
+    tx.set(doc(db!, 'users', profile.uid), { ...clean, createdAt: serverTimestamp() });
   });
 }
 
