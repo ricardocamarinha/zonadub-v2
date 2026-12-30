@@ -25,6 +25,7 @@ import {
   sortConversationsByLastActivity,
 } from '../lib/conversations';
 import { loadLastNavigation, saveLastMixerPart, saveLastTab } from '../lib/navigationState';
+import { mergeBackendUsers } from '../lib/sessionProfile';
 import { isFirebaseConfigured } from '../services/firebase/env';
 import type {
   AppNotification,
@@ -203,6 +204,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [toast, setToast] = useState<string | null>(null);
   const toastTimer = useRef<number | null>(null);
   const viewedVideoIds = useRef<Set<string>>(new Set());
+  // Perfil recém-criado/login nesta sessão: sobrevive aos emits do backend
+  // até o snapshot de users trazer o doc (senão volta pro login sem refresh).
+  const localProfileRef = useRef<UserProfile | null>(null);
+  const meUidRef = useRef<string | null>(null);
 
   const [profileUid, setProfileUid] = useState<string | null>(null);
   const [coletivoId, setColetivoId] = useState<string | null>(null);
@@ -259,6 +264,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const backendMod = await import('../services/firebase/backend');
       if (cancelled) return;
       unsubAuth = authMod.watchAuth((user) => {
+        meUidRef.current = user?.uid ?? null;
+        if (!user) localProfileRef.current = null;
         setMeUid(user?.uid ?? null);
         setJustFollowed(new Set());
         setJustFollowRequested(new Set());
@@ -266,7 +273,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         unsubBackend = backendMod.subscribeBackend(
           user?.uid ?? null,
           (state) => {
-            setUsers(state.users);
+            setUsers(mergeBackendUsers(state.users, meUidRef.current, localProfileRef.current));
             setPosts(state.posts);
             setFlyers(state.flyers);
             setVenues(state.venues);
@@ -468,6 +475,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setSendTarget,
 
       loginDemo: (uid) => {
+        meUidRef.current = uid;
+        localProfileRef.current = users[uid] ?? null;
         setJustFollowed(new Set());
         setJustFollowRequested(new Set());
         setMeUid(uid);
@@ -475,6 +484,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
         showToast(`Bem-vindo de volta, ${users[uid]?.name.split(' ')[0] ?? ''}!`);
       },
       registerDemo: (profile) => {
+        meUidRef.current = profile.uid;
+        localProfileRef.current = profile;
         setJustFollowed(new Set());
         setJustFollowRequested(new Set());
         setUsers((prev) => ({ ...prev, [profile.uid]: profile }));
@@ -483,6 +494,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
         showToast('Conta criada! Configure seu perfil do seu jeito.');
       },
       logout: () => {
+        meUidRef.current = null;
+        localProfileRef.current = null;
         setJustFollowed(new Set());
         setJustFollowRequested(new Set());
         setMeUid(null);
