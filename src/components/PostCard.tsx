@@ -1,0 +1,481 @@
+import { memo, useEffect, useId, useRef, useState } from 'react';
+import { useApp } from '../app/store';
+import { SynthTunePlayer, claimAudioFocus, registerAudioFocus } from '../lib/audio';
+import { formatCount, formatTime } from '../lib/format';
+import type { Post, Tune } from '../types';
+import { Avatar, ColetivoAvatar } from './Avatar';
+import { SharedFlyerCard } from './FlyerCard';
+import { PlaylistCard } from './PlaylistUI';
+import {
+  BookmarkIcon,
+  CommentIcon,
+  DiscIcon,
+  DotsIcon,
+  EyeIcon,
+  HeartIcon,
+  PauseIcon,
+  PlayIcon,
+  RepostIcon,
+  SendIcon,
+} from './icons';
+
+export function TuneMiniPlayer({
+  tune,
+  onOptions,
+}: {
+  tune: Tune;
+  onOptions?: () => void;
+}) {
+  const playerRef = useRef<SynthTunePlayer | null>(null);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const [playing, setPlaying] = useState(false);
+  const [position, setPosition] = useState(0);
+  const focusId = useId();
+
+  // Player da biblioteca/decks tocando pausa a tune do feed, e vice-versa.
+  useEffect(
+    () =>
+      registerAudioFocus(focusId, 'feed', () => {
+        playerRef.current?.pause();
+        audioRef.current?.pause();
+        setPlaying(false);
+      }),
+    [focusId],
+  );
+
+  // Tick de progresso só tocando; desmontar para o áudio de qualquer jeito.
+  useEffect(() => {
+    if (!playing) return;
+    const id = window.setInterval(() => {
+      if (audioRef.current) setPosition(audioRef.current.currentTime);
+      else if (playerRef.current) setPosition(playerRef.current.positionSec);
+    }, 250);
+    return () => window.clearInterval(id);
+  }, [playing]);
+
+  useEffect(
+    () => () => {
+      playerRef.current?.stop();
+      audioRef.current?.pause();
+    },
+    [],
+  );
+
+  const toggle = () => {
+    if (tune.audioUrl) {
+      if (!audioRef.current) {
+        audioRef.current = new Audio(tune.audioUrl);
+        audioRef.current.onended = () => setPlaying(false);
+      }
+      if (playing) audioRef.current.pause();
+      else {
+        claimAudioFocus('feed');
+        void audioRef.current.play();
+      }
+      setPlaying(!playing);
+      return;
+    }
+    if (!playerRef.current) playerRef.current = new SynthTunePlayer(tune.seed, tune.durationSec);
+    if (playing) playerRef.current.pause();
+    else {
+      claimAudioFocus('feed');
+      playerRef.current.play();
+    }
+    setPlaying(!playing);
+  };
+
+  const progress = Math.min(100, (position / tune.durationSec) * 100);
+  return (
+    <div className="tune-player">
+      <div
+        className={`tune-cover${playing ? ' is-spinning' : ''}`}
+        style={
+          tune.coverUrl
+            ? {
+                backgroundImage: `url(${tune.coverUrl})`,
+                backgroundSize: 'cover',
+                backgroundPosition: 'center',
+              }
+            : {
+                background: `conic-gradient(from 20deg, hsl(${tune.coverHue} 70% 45%), #111 40%, hsl(${tune.coverHue} 70% 35%) 70%, #111)`,
+              }
+        }
+        aria-hidden="true"
+      >
+        <DiscIcon size={30} />
+      </div>
+      <div className="tune-info">
+        <strong>{tune.title}</strong>
+        <span>{tune.artist}</span>
+        <div className="tune-progress" aria-hidden="true">
+          <span style={{ width: `${progress}%` }} />
+        </div>
+        <span className="tune-time">
+          {formatTime(position)} / {formatTime(tune.durationSec)}
+        </span>
+      </div>
+      <div className="tune-player-actions">
+        {onOptions && (
+          <button
+            type="button"
+            className="icon-btn tune-menu-btn"
+            onClick={onOptions}
+            aria-label={`Opções da tune ${tune.title}: adicionar à playlist`}
+          >
+            <DotsIcon size={20} />
+          </button>
+        )}
+        <button
+          type="button"
+          className="round-btn round-btn--accent"
+          onClick={toggle}
+          aria-label={playing ? `Pausar ${tune.title}` : `Tocar ${tune.title}`}
+        >
+          {playing ? <PauseIcon size={20} /> : <PlayIcon size={20} />}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+export const PostCard = memo(function PostCard({ post }: { post: Post }) {
+  const {
+    users,
+    coletivos,
+    me,
+    toggleLike,
+    toggleRepost,
+    toggleSave,
+    addComment,
+    setSendTarget,
+    openProfile,
+    openColetivo,
+    setTab,
+    focusPostId,
+    clearFocusPost,
+    following,
+    followRequested,
+    justFollowed,
+    justFollowRequested,
+    toggleFollow,
+    registerVideoView,
+    toggleHideLikes,
+    toggleHideViews,
+    setPlaylistTune,
+  } = useApp();
+  const [commentsOpen, setCommentsOpen] = useState(false);
+  const [optionsOpen, setOptionsOpen] = useState(false);
+  const [confirmUnfollow, setConfirmUnfollow] = useState(false);
+  const [videoPlaying, setVideoPlaying] = useState(false);
+  const [commentText, setCommentText] = useState('');
+  const articleRef = useRef<HTMLElement | null>(null);
+  const focused = focusPostId === post.id;
+
+  // Vindo da pesquisa geral: rola até o post e destaca por alguns segundos.
+  useEffect(() => {
+    if (!focused) return;
+    const scrollTimer = window.setTimeout(() => {
+      articleRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 450);
+    const clearTimer = window.setTimeout(clearFocusPost, 4000);
+    return () => {
+      window.clearTimeout(scrollTimer);
+      window.clearTimeout(clearTimer);
+    };
+  }, [focused, clearFocusPost]);
+
+  const author = users[post.authorUid];
+  const coletivo = post.coletivoId ? coletivos.find((c) => c.id === post.coletivoId) : undefined;
+  if (!author) return null;
+
+  const isFollowingAuthor = following.has(author.uid);
+  const requestedAuthor = followRequested.has(author.uid);
+  // "Seguindo"/"Solicitado" no post é só a confirmação de quem acabou de
+  // seguir/solicitar nesta sessão. Quem já era seguido (ou já tinha solicitação)
+  // antes de abrir/atualizar a página aparece só com foto e nome.
+  const showFollowButton =
+    !!me &&
+    author.uid !== me.uid &&
+    !isFollowingAuthor &&
+    (!requestedAuthor || justFollowRequested.has(author.uid));
+  const showFollowingButton =
+    !!me && author.uid !== me.uid && isFollowingAuthor && justFollowed.has(author.uid);
+
+  return (
+    <article
+      ref={articleRef}
+      id={`post-${post.id}`}
+      className={`post${focused ? ' is-highlighted' : ''}`}
+    >
+      {post.repostedByMe && <p className="post-repost-label">Você repostou</p>}
+      {post.sentToColetivo && <p className="post-repost-label">Você enviou pra esse coletivo</p>}
+      <header className="post-header">
+        <Avatar
+          name={author.name}
+          hue={author.bannerHue}
+          photoUrl={author.photoUrl}
+          size={40}
+          onClick={() => openProfile(author.uid)}
+          label={`Abrir perfil de ${author.name}`}
+        />
+        <div className="post-author">
+          <span className="post-author-name">
+            <button type="button" className="link-btn" onClick={() => openProfile(author.uid)}>
+              {author.name}
+            </button>
+            {coletivo && (
+              <ColetivoAvatar
+                name={coletivo.name}
+                hue={coletivo.hue}
+                photoUrl={coletivo.photoUrl}
+                size={22}
+                onClick={() => openColetivo(coletivo.id)}
+              />
+            )}
+          </span>
+        </div>
+        {showFollowButton && (
+          <button
+            type="button"
+            className={`btn btn--small post-follow-btn${
+              requestedAuthor ? ' btn--ghost' : ' btn--primary'
+            }`}
+            onClick={() => toggleFollow(author.uid)}
+            aria-label={
+              requestedAuthor
+                ? `Cancelar solicitação para seguir ${author.name}`
+                : `Seguir ${author.name}`
+            }
+          >
+            {requestedAuthor ? 'Solicitado' : 'Seguir'}
+          </button>
+        )}
+        {showFollowingButton && (
+          <button
+            type="button"
+            className="btn btn--small btn--ghost post-follow-btn"
+            onClick={() => {
+              if (confirmUnfollow) {
+                toggleFollow(author.uid);
+                setConfirmUnfollow(false);
+              } else {
+                setConfirmUnfollow(true);
+                window.setTimeout(() => setConfirmUnfollow(false), 3000);
+              }
+            }}
+            aria-label={
+              confirmUnfollow
+                ? `Confirmar deixar de seguir ${author.name}`
+                : `Você segue ${author.name}. Tocar para deixar de seguir`
+            }
+          >
+            {confirmUnfollow ? 'Deixar de seguir?' : 'Seguindo'}
+          </button>
+        )}
+        {me && author.uid === me.uid && (
+          <span className="post-options-wrap">
+            <button
+              type="button"
+              className="icon-btn post-options-btn"
+              onClick={() => setOptionsOpen((v) => !v)}
+              aria-label="Opções do seu post"
+              aria-expanded={optionsOpen}
+            >
+              <DotsIcon size={20} />
+            </button>
+            {optionsOpen && (
+              <span className="post-options-menu" role="menu">
+                <span className="post-options-counts">
+                  {formatCount(post.likeCount)} curtidas
+                  {post.kind === 'video' &&
+                    ` • ${formatCount(post.viewCount ?? 0)} visualizações`}
+                </span>
+                <button
+                  type="button"
+                  role="menuitemcheckbox"
+                  aria-checked={!!post.hideLikes}
+                  onClick={() => toggleHideLikes(post.id)}
+                >
+                  Ocultar curtidas
+                  <span className={`switch${post.hideLikes ? ' is-on' : ''}`} aria-hidden="true"><span /></span>
+                </button>
+                {post.kind === 'video' && (
+                  <button
+                    type="button"
+                    role="menuitemcheckbox"
+                    aria-checked={!!post.hideViews}
+                    onClick={() => toggleHideViews(post.id)}
+                  >
+                    Ocultar visualizações
+                    <span className={`switch${post.hideViews ? ' is-on' : ''}`} aria-hidden="true"><span /></span>
+                  </button>
+                )}
+              </span>
+            )}
+          </span>
+        )}
+      </header>
+
+      {post.kind === 'photo' &&
+        (post.mediaUrl ? (
+          <img loading="lazy" decoding="async"
+            className="post-media-img"
+            src={post.mediaUrl}
+            alt={post.mediaLabel ?? 'Foto do post'}
+          />
+        ) : (
+          <div
+            className="post-media"
+            style={{
+              background: `linear-gradient(150deg, hsl(${post.mediaHue ?? 140} 55% 32%), hsl(${((post.mediaHue ?? 140) + 70) % 360} 60% 18%))`,
+            }}
+            role="img"
+            aria-label={post.mediaLabel ?? 'Foto do post'}
+          >
+            <span className="post-media-label">{post.mediaLabel}</span>
+          </div>
+        ))}
+      {post.kind === 'video' &&
+        (post.mediaUrl ? (
+          <video
+            className="post-media-img"
+            src={post.mediaUrl}
+            controls
+            playsInline
+            preload="metadata"
+            onPlay={() => registerVideoView(post.id)}
+          />
+        ) : (
+          <button
+            type="button"
+            className="post-media post-media--video post-media--video-btn"
+            aria-label={
+              videoPlaying
+                ? `Pausar vídeo: ${post.mediaLabel ?? 'Vídeo do post'}`
+                : `Assistir vídeo: ${post.mediaLabel ?? 'Vídeo do post'}`
+            }
+            aria-pressed={videoPlaying}
+            onClick={() => {
+              if (!videoPlaying) registerVideoView(post.id);
+              setVideoPlaying((v) => !v);
+            }}
+          >
+            {videoPlaying ? <PauseIcon size={44} /> : <PlayIcon size={44} />}
+            <span className="post-media-label">{post.mediaLabel}</span>
+          </button>
+        ))}
+      {post.kind === 'tune' && post.tune && (
+        <div className="post-tune-wrap">
+          <TuneMiniPlayer
+            tune={post.tune}
+            onOptions={() => setPlaylistTune(post.tune!)}
+          />
+        </div>
+      )}
+
+      {post.kind === 'playlist' && post.playlist && (
+        <div className="post-playlist-wrap">
+          <PlaylistCard playlist={post.playlist} />
+        </div>
+      )}
+
+      {post.kind === 'flyer' && post.flyer && (
+        <div className="post-flyer-wrap">
+          <SharedFlyerCard flyer={post.flyer} />
+        </div>
+      )}
+
+      {post.text && <p className="post-text">{post.text}</p>}
+
+      <div className="post-actions">
+        <button
+          type="button"
+          className={`action-btn${post.likedByMe ? ' is-liked' : ''}`}
+          onClick={() => toggleLike(post.id)}
+          aria-label="Curtir"
+          aria-pressed={post.likedByMe}
+        >
+          <HeartIcon size={17} /> {!post.hideLikes && formatCount(post.likeCount)}
+        </button>
+        <button
+          type="button"
+          className="action-btn"
+          onClick={() => setCommentsOpen((v) => !v)}
+          aria-label="Comentários"
+          aria-expanded={commentsOpen}
+        >
+          <CommentIcon size={17} /> {post.comments.length}
+        </button>
+        <button
+          type="button"
+          className={`action-btn${post.repostedByMe ? ' is-reposted' : ''}`}
+          onClick={() => toggleRepost(post.id)}
+          aria-label="Repostar"
+          aria-pressed={post.repostedByMe}
+        >
+          <RepostIcon size={17} /> {formatCount(post.repostCount)}
+        </button>
+        {post.kind === 'video' && !post.hideViews && (
+          <span className="action-views" aria-label={`${post.viewCount ?? 0} visualizações`}>
+            <EyeIcon size={16} /> {formatCount(post.viewCount ?? 0)}
+          </span>
+        )}
+        <button
+          type="button"
+          className="action-btn"
+          onClick={() => setSendTarget({ kind: 'post', id: post.id })}
+          aria-label="Enviar para pessoa ou coletivo"
+        >
+          <SendIcon size={16} />
+        </button>
+        <button
+          type="button"
+          className={`action-btn action-btn--save${post.savedByMe ? ' is-saved' : ''}`}
+          onClick={() => toggleSave(post.id)}
+          aria-label={post.playlist ? 'Salvar playlist na Biblioteca' : post.tune ? 'Salvar tune para mixar' : 'Salvar post'}
+          aria-pressed={post.savedByMe}
+        >
+          <BookmarkIcon size={16} />
+        </button>
+      </div>
+
+      {commentsOpen && (
+        <div className="post-comments">
+          {post.comments.map((comment) => (
+            <p key={comment.id}>
+              <strong>@{users[comment.authorUid]?.username}</strong> {comment.text}
+            </p>
+          ))}
+          {me ? (
+            <form
+              className="comment-form"
+              onSubmit={(e) => {
+                e.preventDefault();
+                addComment(post.id, commentText);
+                setCommentText('');
+              }}
+            >
+              <input
+                value={commentText}
+                onChange={(e) => setCommentText(e.target.value)}
+                placeholder="Comentar…"
+                aria-label="Escrever comentário"
+              />
+              <button type="submit" className="btn btn--small btn--primary">
+                Enviar
+              </button>
+            </form>
+          ) : (
+            <button
+              type="button"
+              className="btn btn--small btn--primary"
+              onClick={() => setTab('profile')}
+            >
+              Entrar para comentar
+            </button>
+          )}
+        </div>
+      )}
+    </article>
+  );
+});
