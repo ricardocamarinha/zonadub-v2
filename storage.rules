@@ -1,0 +1,23 @@
+rules_version = '2';
+
+// Uploads do ZonaDub: cada usuário escreve só na própria pasta.
+// Limites de tamanho por tipo; leitura pública (posts/flyers são públicos).
+service firebase.storage {
+  match /b/{bucket}/o {
+    function signedIn() { return request.auth != null; }
+    function isOwner(uid) { return signedIn() && request.auth.uid == uid; }
+    function isImage() { return request.resource.contentType.matches('image/.*'); }
+    function isVideo() { return request.resource.contentType.matches('video/.*'); }
+    function isAudio() { return request.resource.contentType.matches('audio/.*'); }
+
+    match /users/{uid}/{allPaths=**} {
+      allow read: if true;
+      allow write: if isOwner(uid)
+        && request.resource.size < 50 * 1024 * 1024
+        && (isImage() || isVideo() || isAudio());
+    }
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

@@ -1,0 +1,21 @@
+node_modules
+dist
+.env
+.env.*
+!.env.example
+*.local
+.DS_Store
+android/app/build
+android/build
+android/.gradle
+functions/lib
+functions/node_modules
+*.keystore
+*.jks
+google-services.json
+*.tsbuildinfo
+
+# Assets binários gerados de scripts/assets-base64.mjs (predev/prebuild)
+public/assets/logo-zonadub.webp
+public/assets/icon-192.png
+public/assets/icon-512.png
