@@ -68,6 +68,8 @@ service cloud.firestore {
     // ainda não existe (se existir, a escrita é update e cai na regra abaixo).
     match /usernames/{username} {
       allow read: if true;
+      // Reserva do @ no registro (transação com users/{uid}): o doc id é o
+      // username normalizado (minúsculas, sem @) e o dono é quem reserva.
       allow create: if signedIn() && request.resource.data.uid == request.auth.uid;
       allow update: if isOwner(resource.data.uid) && noChanged(['uid']);
       allow delete: if isOwner(resource.data.uid);
@@ -76,12 +78,12 @@ service cloud.firestore {
     match /users/{uid} {
       // Perfil público (ver limitação de privacidade no cabeçalho).
       allow read: if true;
+      // Create do registro: só o próprio uid, sem saldo inicial. Contadores
+      // nascem zerados no cliente (buildProfileDoc); não travar o cadastro
+      // por campo ausente/extra aqui.
       allow create: if isOwner(uid)
         && request.resource.data.get('uid', uid) == uid
         && request.resource.data.get('credits', 0) == 0
-        && request.resource.data.get('followers', 0) == 0
-        && request.resource.data.get('following', 0) == 0
-        && request.resource.data.get('postsCount', 0) == 0
         && request.resource.data.get('accountType', 'normal') in ['normal', 'commercial'];
       // Dono edita o perfil, menos username/uid (imutáveis), credits e
       // contadores (que têm regras próprias abaixo, sempre sozinhos).
