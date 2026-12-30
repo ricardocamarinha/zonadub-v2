@@ -1,22 +1,21 @@
 import { useState } from 'react';
 import { useApp } from '../app/store';
+import { uploadOrDataUrl } from '../lib/upload';
 import { PlaylistCover } from './PlaylistUI';
 import { Sheet } from './Sheet';
 import { UploadArea } from './UploadArea';
 
-function readAsDataUrl(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result));
-    reader.onerror = () => reject(reader.error ?? new Error('Não foi possível ler o arquivo'));
-    reader.readAsDataURL(file);
-  });
-}
-
 /** Folha do "..." da tune: playlists da pessoa + criar nova já adicionando. */
 export function AddToPlaylistSheet() {
-  const { playlistTune, setPlaylistTune, playlists, me, addTuneToPlaylist, createPlaylist } =
-    useApp();
+  const {
+    playlistTune,
+    setPlaylistTune,
+    playlists,
+    me,
+    addTuneToPlaylist,
+    createPlaylist,
+    showToast,
+  } = useApp();
   const [creating, setCreating] = useState(false);
   const [name, setName] = useState('');
   const [coverFile, setCoverFile] = useState<File | null>(null);
@@ -35,9 +34,14 @@ export function AddToPlaylistSheet() {
     if (!name.trim() || saving) return;
     setSaving(true);
     try {
-      const coverUrl = coverFile ? await readAsDataUrl(coverFile) : undefined;
+      // Com Firebase a capa sobe pro Storage; no demo segue data URL local.
+      const coverUrl = coverFile
+        ? await uploadOrDataUrl(me?.uid, 'photos', coverFile, true)
+        : undefined;
       createPlaylist(name, coverUrl, playlistTune);
       close();
+    } catch {
+      showToast('Não consegui enviar a capa. Tenta de novo.');
     } finally {
       setSaving(false);
     }
