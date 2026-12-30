@@ -16,6 +16,9 @@ import {
 } from '../../components/icons';
 import { flyerPriceLabel, normalizeSearch } from '../../lib/format';
 import { formatClock, hasTemporaryPin, isTemporaryPinActive } from '../../lib/flyerEvent';
+import { GeocodeError, geocodeAddress } from '../../lib/geocode';
+import { uploadOrDataUrl } from '../../lib/upload';
+import { isFirebaseConfigured } from '../../services/firebase/env';
 import type { Flyer, Venue, Zone } from '../../types';
 
 const ZONES: Zone[] = ['Centro', 'Zona Sul', 'Zona Leste', 'Zona Oeste', 'Zona Norte'];
@@ -79,6 +82,8 @@ export default function MapPage() {
   const [venueZone, setVenueZone] = useState<Zone>('Zona Leste');
   const [venueType, setVenueType] = useState<Venue['type']>('Bar');
   const [venuePhoto, setVenuePhoto] = useState<string | undefined>(undefined);
+  const [venuePhotoFile, setVenuePhotoFile] = useState<File | null>(null);
+  const [registeringVenue, setRegisteringVenue] = useState(false);
   const [tilesFailed, setTilesFailed] = useState(false);
 
   useEffect(() => {
@@ -344,6 +349,56 @@ export default function MapPage() {
     setSelected(venue);
   };
 
+  const submitVenue = async () => {
+    if (registeringVenue) return;
+    setRegisteringVenue(true);
+    try {
+      // Endereço geocodificado de verdade (nos dois modos): sem coordenada
+      // certa não cadastra, pra não colocar pin no lugar errado.
+      let coords: { lat: number; lng: number };
+      try {
+        coords = await geocodeAddress(venueAddress, venueNeighborhood);
+      } catch (error) {
+        showToast(
+          error instanceof GeocodeError
+            ? error.message
+            : 'Não consegui buscar o endereço. Confira e tente de novo.',
+        );
+        return;
+      }
+      // Com Firebase a foto sobe pro Storage; no demo segue data URL local.
+      let photoUrl = venuePhoto;
+      if (venuePhotoFile) {
+        try {
+          photoUrl = await uploadOrDataUrl(me?.uid, 'photos', venuePhotoFile, true);
+        } catch {
+          showToast('Não consegui enviar a foto do local. Tenta de novo.');
+          return;
+        }
+      }
+      const venue: Venue = {
+        id: nextId('venue'),
+        name: venueName.trim(),
+        username: normalizeSearch(venueName).replace(/[^a-z0-9]+/g, ''),
+        type: venueType,
+        address: venueAddress.trim(),
+        neighborhood: venueNeighborhood.trim(),
+        zone: venueZone,
+        lat: coords.lat,
+        lng: coords.lng,
+        socials: {},
+        hue: Math.floor(Math.random() * 360),
+        photoUrl,
+      };
+      addVenue(venue);
+      setRegisterOpen(false);
+      showToast('Local cadastrado no mapa!');
+      window.setTimeout(() => focusVenue(venue), 80);
+    } finally {
+      setRegisteringVenue(false);
+    }
+  };
+
   const anySelected = Boolean(selected || selectedFlyer);
 
   return (
@@ -499,6 +554,16 @@ export default function MapPage() {
             href={`https://www.google.com/maps/dir/?api=1&destination=${selected.lat},${selected.lng}`}
             target="_blank"
             rel="noreferrer"
+            onClick={() => {
+              if (isFirebaseConfigured && me && selected.ownerUid) {
+                void import('../../services/firebase/backend').then((m) =>
+                  m.recordStatsEvent(me.uid, 'directions', {
+                    targetUid: selected.ownerUid,
+                    venueId: selected.id,
+                  }),
+                );
+              }
+            }}
           >
             <MapPinIcon size={17} /> Como chegar
           </a>
@@ -593,26 +658,7 @@ export default function MapPage() {
               className="form sheet-body"
               onSubmit={(e) => {
                 e.preventDefault();
-                const venue: Venue = {
-                  id: nextId('venue'),
-                  name: venueName.trim(),
-                  username: normalizeSearch(venueName).replace(/[^a-z0-9]+/g, ''),
-                  type: venueType,
-                  address: venueAddress.trim(),
-                  neighborhood: venueNeighborhood.trim(),
-                  zone: venueZone,
-                  // Demo: pino perto do centro. No real, geocodificar o endereço
-                  // (Nominatim/MapTiler) para lat/lng exatos — ver README.
-                  lat: -23.55 + (Math.random() - 0.5) * 0.08,
-                  lng: -46.63 + (Math.random() - 0.5) * 0.08,
-                  socials: {},
-                  hue: Math.floor(Math.random() * 360),
-                  photoUrl: venuePhoto,
-                };
-                addVenue(venue);
-                setRegisterOpen(false);
-                showToast('Local cadastrado no mapa!');
-                window.setTimeout(() => focusVenue(venue), 80);
+                void submitVenue();
               }}
             >
               <label>
@@ -623,6 +669,7 @@ export default function MapPage() {
                   onChange={(e) => {
                     const file = e.target.files?.[0];
                     if (!file) return;
+                    setVenuePhotoFile(file);
                     const reader = new FileReader();
                     reader.onload = () => setVenuePhoto(String(reader.result));
                     reader.readAsDataURL(file);
@@ -670,8 +717,12 @@ export default function MapPage() {
                   <option>Praça</option>
                 </select>
               </label>
-              <button type="submit" className="btn btn--primary btn--block">
-                Colocar no mapa
+              <button
+                type="submit"
+                className="btn btn--primary btn--block"
+                disabled={registeringVenue}
+              >
+                {registeringVenue ? 'Colocando no mapa…' : 'Colocar no mapa'}
               </button>
             </form>
           </div>
