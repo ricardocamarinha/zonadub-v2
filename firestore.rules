@@ -1,109 +1,302 @@
 rules_version = '2';
 
-// Regras do ZonaDub. Princípios:
-// - leitura pública do que é público (perfil público, posts, flyers, locais, coletivos);
-// - escrita só do dono; saldo de créditos e estatísticas NUNCA são escritos pelo cliente
-//   (só Cloud Functions com Admin SDK, que ignora estas regras).
+// Regras do ZonaDub — backend real do primeiro teste (sem Cloud Functions).
+//
+// Modelo: usernames, users (+ subcoleções), posts (+ comments), coletivos,
+// conversations (+ messages), flyers, venues, playlists, presence,
+// statsEvents, reports.
+//
+// Limitações conscientes desta fase (revisar quando entrarem as Functions):
+// - Leitura pública de perfis, posts, comentários, flyers, venues, coletivos,
+//   playlists e listas followers/following: o feed abre para visitante.
+//   Conta privada (isPrivate), bloqueio (blocked) e restrição (hiddenFrom)
+//   NÃO são filtrados aqui — filtrar por autor em regra exigiria um get()
+//   por documento e inviabilizaria as queries do feed. Privacidade/bloqueio
+//   são aplicados só no cliente nesta fase; quem consultar o Firestore
+//   direto enxerga o conteúdo "privado".
+// - Créditos: anúncio simulado. O dono ajusta o próprio saldo em exatamente
+//   +10/-10 por escrita, nunca negativo — mas nada impede repetir o +10.
+//   Saldo confiável só com Functions + verificação SSV do anúncio.
+// - Contadores denormalizados (followers/following/postsCount nos users e
+//   like/repost/view/commentCount nos posts): qualquer logado ajusta em
+//   +/-1 (viewCount só +1), sem vínculo com o doc de like/follow. Dá para
+//   inflar repetindo a escrita; a regra só limita o passo e o sinal.
+// - Notificações: qualquer logado cria na caixa de outro (actorUid próprio),
+//   então spam de notificação é possível nesta fase.
+// - Aceitar solicitação de follow ainda não é possível só com estas regras:
+//   quem escreve followers/{eu} no doc do outro é o seguidor, não o dono.
+//   O aceite pelo dono entra junto com Functions (ou revisão desta regra).
+// - statsEvents sem targetUid (mapView genérico etc.) não é lido por
+//   ninguém; para o dono ver estatística de venue/flyer, o cliente precisa
+//   gravar targetUid = uid do dono. A query de leitura precisa filtrar
+//   where('targetUid', '==', meuUid) — regra não é filtro.
+// - Incrementar viewCount exige login (visitante só lê).
 service cloud.firestore {
   match /databases/{database}/documents {
     function signedIn() { return request.auth != null; }
     function isOwner(uid) { return signedIn() && request.auth.uid == uid; }
+    function changedKeys() {
+      return request.resource.data.diff(resource.data).affectedKeys();
+    }
+    function onlyChanged(keys) { return changedKeys().hasOnly(keys); }
+    function noChanged(keys) { return !changedKeys().hasAny(keys); }
+    function delta(field) {
+      return request.resource.data.get(field, 0) - resource.data.get(field, 0);
+    }
+    // Contador denormalizado: se mudou, foi em +/-1 e nunca fica negativo.
+    function counterStepOk(field) {
+      return !(field in changedKeys())
+        || (delta(field) in [1, -1] && request.resource.data.get(field, 0) >= 0);
+    }
+    // Entrar/sair de coletivo: memberUids muda só com o próprio uid.
+    function memberToggleOk() {
+      let oldMembers = resource.data.get('memberUids', []).toSet();
+      let newMembers = request.resource.data.get('memberUids', []).toSet();
+      return (newMembers.difference(oldMembers).hasOnly([request.auth.uid])
+          && oldMembers.difference(newMembers).size() == 0
+          && newMembers.size() == oldMembers.size() + 1)
+        || (oldMembers.difference(newMembers).hasOnly([request.auth.uid])
+          && newMembers.difference(oldMembers).size() == 0
+          && newMembers.size() == oldMembers.size() - 1);
+    }
+    function isParticipant(dbName, conversationId) {
+      return signedIn()
+        && request.auth.uid in get(/databases/$(dbName)/documents/conversations/$(conversationId)).data.participantUids;
+    }
 
-    // Reserva de @ único: doc id = username. Criar só se livre e para si.
+    // Reserva de @ único: doc id = username. Create só acontece se o doc
+    // ainda não existe (se existir, a escrita é update e cai na regra abaixo).
     match /usernames/{username} {
       allow read: if true;
       allow create: if signedIn() && request.resource.data.uid == request.auth.uid;
-      allow update, delete: if isOwner(resource.data.uid);
+      allow update: if isOwner(resource.data.uid) && noChanged(['uid']);
+      allow delete: if isOwner(resource.data.uid);
     }
 
     match /users/{uid} {
+      // Perfil público (ver limitação de privacidade no cabeçalho).
       allow read: if true;
-      allow create: if isOwner(uid);
-      // Cliente não altera créditos nem tipo de conta "na mão" sem passar pela função:
-      // accountType pode mudar pelo próprio dono; credits/stats são só do servidor.
+      allow create: if isOwner(uid)
+        && request.resource.data.get('uid', uid) == uid
+        && request.resource.data.get('credits', 0) == 0
+        && request.resource.data.get('followers', 0) == 0
+        && request.resource.data.get('following', 0) == 0
+        && request.resource.data.get('postsCount', 0) == 0
+        && request.resource.data.get('accountType', 'normal') in ['normal', 'commercial'];
+      // Dono edita o perfil, menos username/uid (imutáveis), credits e
+      // contadores (que têm regras próprias abaixo, sempre sozinhos).
       allow update: if isOwner(uid)
-        && !request.resource.data.diff(resource.data).affectedKeys()
-             .hasAny(['credits', 'stats', 'role']);
+        && noChanged(['username', 'uid', 'credits', 'followers', 'following', 'postsCount']);
+      // Créditos (anúncio simulado): só o dono, só o campo credits,
+      // exatamente +10 ou -10, nunca negativo.
+      allow update: if isOwner(uid)
+        && changedKeys().size() == 1
+        && onlyChanged(['credits'])
+        && delta('credits') in [10, -10]
+        && request.resource.data.get('credits', 0) >= 0;
+      // Contadores denormalizados: qualquer logado, só contadores, +/-1 cada.
+      allow update: if signedIn()
+        && changedKeys().size() > 0
+        && onlyChanged(['followers', 'following', 'postsCount'])
+        && counterStepOk('followers')
+        && counterStepOk('following')
+        && counterStepOk('postsCount');
       allow delete: if isOwner(uid);
 
-      match /followers/{followerUid} {
+      // Quem segue escreve nos dois lados: following no próprio doc,
+      // followers no doc do outro. Leitura pública (listas de seguidores).
+      match /following/{otherUid} {
         allow read: if true;
-        allow write: if isOwner(followerUid);
+        allow write: if isOwner(uid) && otherUid != uid;
       }
-      match /following/{followedUid} {
+      match /followers/{otherUid} {
         allow read: if true;
-        allow write: if isOwner(uid);
+        allow write: if signedIn() && request.auth.uid == otherUid && otherUid != uid;
       }
-      match /savedTunes/{tuneId} {
-        allow read, write: if isOwner(uid);
+      // Solicitações recebidas. A leitura pelo solicitante usa o campo
+      // requesterUid para a query collectionGroup(where requesterUid == eu)
+      // ser comprovável pela regra.
+      match /followRequests/{requesterUid} {
+        allow read: if isOwner(uid)
+          || (signedIn() && resource.data.requesterUid == request.auth.uid);
+        allow create: if signedIn()
+          && request.auth.uid == requesterUid
+          && requesterUid != uid
+          && request.resource.data.get('requesterUid', requesterUid) == requesterUid;
+        // Update só do solicitante (setDoc repetido não quebra).
+        allow update: if signedIn()
+          && request.auth.uid == requesterUid
+          && noChanged(['requesterUid', 'targetUid']);
+        allow delete: if isOwner(uid)
+          || (signedIn() && request.auth.uid == requesterUid);
       }
-      match /blocked/{blockedUid} {
-        allow read, write: if isOwner(uid);
-      }
-      match /hiddenFrom/{hiddenUid} {
-        allow read, write: if isOwner(uid);
-      }
+      // Coleções pessoais: só o dono lê/escreve.
+      match /likes/{postId} { allow read, write: if isOwner(uid); }
+      match /reposts/{postId} { allow read, write: if isOwner(uid); }
+      match /saves/{postId} { allow read, write: if isOwner(uid); }
+      match /savedPlaylists/{playlistId} { allow read, write: if isOwner(uid); }
+      match /blocked/{otherUid} { allow read, write: if isOwner(uid); }
+      match /hiddenFrom/{otherUid} { allow read, write: if isOwner(uid); }
+      match /importedTunes/{tuneId} { allow read, write: if isOwner(uid); }
+      match /customSirens/{sirenId} { allow read, write: if isOwner(uid); }
+
+      // Notificações: dono lê/marca lida/apaga; outro logado cria se for o
+      // ator (actorUid == auth.uid) e não for para si mesmo. O destinatário
+      // é o uid do caminho — não há campo de destinatário no doc.
       match /notifications/{notificationId} {
-        allow read, update, delete: if isOwner(uid);
-        allow create: if false; // só Cloud Functions
+        allow read, delete: if isOwner(uid);
+        allow update: if isOwner(uid) && noChanged(['actorUid', 'kind', 'createdAt']);
+        allow create: if signedIn()
+          && request.resource.data.actorUid == request.auth.uid
+          && request.auth.uid != uid;
       }
+      // Extrato de créditos: só leitura do dono; escrita só via Functions.
       match /creditLedger/{entryId} {
         allow read: if isOwner(uid);
-        allow write: if false; // só Cloud Functions
+        allow write: if false;
+      }
+      // Marcador de 1 coletivo por conta. Criado no mesmo batch do coletivo:
+      // aqui exige que, depois da escrita, exista o coletivo apontado com
+      // ownerUid == uid; na regra do coletivo, o inverso. Trocar de coletivo
+      // só se o antigo não existir mais depois da escrita; apagar o marcador
+      // idem (apague coletivo + marcador no mesmo batch, ou o marcador depois).
+      match /meta/coletivo {
+        allow read: if isOwner(uid);
+        allow create: if isOwner(uid)
+          && request.resource.data.coletivoId is string
+          && getAfter(/databases/$(database)/documents/coletivos/$(request.resource.data.coletivoId)).data.ownerUid == uid;
+        allow update: if isOwner(uid)
+          && request.resource.data.coletivoId is string
+          && getAfter(/databases/$(database)/documents/coletivos/$(request.resource.data.coletivoId)).data.ownerUid == uid
+          && !existsAfter(/databases/$(database)/documents/coletivos/$(resource.data.coletivoId));
+        allow delete: if isOwner(uid)
+          && !existsAfter(/databases/$(database)/documents/coletivos/$(resource.data.coletivoId));
       }
     }
 
     match /posts/{postId} {
+      // Leitura pública para o feed abrir ao visitante (ver cabeçalho:
+      // autor privado/bloqueio não são filtráveis aqui sem custo por doc).
       allow read: if true;
-      allow create: if signedIn() && request.resource.data.authorUid == request.auth.uid;
+      allow create: if signedIn()
+        && request.resource.data.authorUid == request.auth.uid
+        && request.resource.data.get('likeCount', 0) == 0
+        && request.resource.data.get('repostCount', 0) == 0
+        && request.resource.data.get('viewCount', 0) == 0
+        && request.resource.data.get('commentCount', 0) == 0;
+      // Dono edita tudo menos authorUid/createdAt e os contadores
+      // (contador só pela regra de passo abaixo, mesmo para o dono).
       allow update: if signedIn()
-        && (resource.data.authorUid == request.auth.uid
-            || request.resource.data.diff(resource.data).affectedKeys()
-                 .hasOnly(['likeCount', 'commentCount', 'repostCount']));
+        && resource.data.authorUid == request.auth.uid
+        && noChanged(['authorUid', 'createdAt', 'likeCount', 'repostCount', 'viewCount', 'commentCount']);
+      // Outro logado (ou o dono curtindo o próprio post): só contadores,
+      // like/repost/comment em +/-1, viewCount só +1.
+      allow update: if signedIn()
+        && changedKeys().size() > 0
+        && onlyChanged(['likeCount', 'repostCount', 'viewCount', 'commentCount'])
+        && counterStepOk('likeCount')
+        && counterStepOk('repostCount')
+        && counterStepOk('commentCount')
+        && (!('viewCount' in changedKeys()) || delta('viewCount') == 1);
       allow delete: if signedIn() && resource.data.authorUid == request.auth.uid;
 
-      match /likes/{uid} { allow read: if true; allow write: if isOwner(uid); }
-      match /reposts/{uid} { allow read: if true; allow write: if isOwner(uid); }
       match /comments/{commentId} {
         allow read: if true;
         allow create: if signedIn() && request.resource.data.authorUid == request.auth.uid;
-        allow delete: if signedIn() && resource.data.authorUid == request.auth.uid;
+        allow delete: if signedIn()
+          && (resource.data.authorUid == request.auth.uid
+            || get(/databases/$(database)/documents/posts/$(postId)).data.authorUid == request.auth.uid);
+        allow update: if false;
       }
     }
 
     match /coletivos/{coletivoId} {
       allow read: if true;
-      allow create: if signedIn() && request.resource.data.ownerUid == request.auth.uid;
-      allow update, delete: if signedIn() && resource.data.ownerUid == request.auth.uid;
-      match /members/{uid} {
-        allow read: if true;
-        allow write: if isOwner(uid);
-      }
+      // 1 coletivo por conta: o create exige o marcador users/{eu}/meta/coletivo
+      // apontando para este coletivo depois da escrita (mesmo batch). Se já
+      // houver marcador para outro coletivo, ele precisaria ser atualizado,
+      // e a regra do marcador só permite isso se o antigo sumir no batch.
+      allow create: if signedIn()
+        && request.resource.data.ownerUid == request.auth.uid
+        && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)/meta/coletivo).data.coletivoId == coletivoId;
+      // Dono edita tudo menos ownerUid.
+      allow update: if signedIn()
+        && resource.data.ownerUid == request.auth.uid
+        && noChanged(['ownerUid']);
+      // Membro/não-membro logado: só entrar/sair (memberUids com o próprio uid).
+      allow update: if signedIn()
+        && onlyChanged(['memberUids'])
+        && memberToggleOk();
+      allow delete: if signedIn() && resource.data.ownerUid == request.auth.uid;
     }
 
     match /conversations/{conversationId} {
-      allow read, update: if signedIn() && request.auth.uid in resource.data.participantUids;
-      allow create: if signedIn() && request.auth.uid in request.resource.data.participantUids;
+      allow read: if signedIn() && request.auth.uid in resource.data.participantUids;
+      allow create: if signedIn()
+        && request.resource.data.participantUids is list
+        && request.resource.data.participantUids.size() == 2
+        && request.auth.uid in request.resource.data.participantUids
+        && request.resource.data.participantUids[0] != request.resource.data.participantUids[1];
+      // Participante atualiza preview/updatedAt/lastRead_<uid>; participantes
+      // não mudam. Sem delete.
+      allow update: if signedIn()
+        && request.auth.uid in resource.data.participantUids
+        && noChanged(['participantUids']);
+      allow delete: if false;
+
       match /messages/{messageId} {
-        allow read: if signedIn()
-          && request.auth.uid in get(/databases/$(database)/documents/conversations/$(conversationId)).data.participantUids;
-        allow create: if signedIn() && request.resource.data.senderUid == request.auth.uid
-          && request.auth.uid in get(/databases/$(database)/documents/conversations/$(conversationId)).data.participantUids;
+        allow read: if isParticipant(database, conversationId);
+        allow create: if isParticipant(database, conversationId)
+          && request.resource.data.senderUid == request.auth.uid;
+        allow update, delete: if false;
       }
     }
 
     match /flyers/{flyerId} {
       allow read: if true;
-      // Criação passa pela Cloud Function publishFlyer (debita créditos). Cliente não cria direto.
-      allow create: if false;
-      allow update, delete: if signedIn() && resource.data.authorUid == request.auth.uid;
+      // Débito de crédito é transação separada no cliente nesta fase
+      // (adjustCredits -10); a regra não amarra os dois.
+      allow create: if signedIn() && request.resource.data.authorUid == request.auth.uid;
+      allow update: if signedIn()
+        && resource.data.authorUid == request.auth.uid
+        && noChanged(['authorUid']);
+      allow delete: if signedIn() && resource.data.authorUid == request.auth.uid;
     }
 
     match /venues/{venueId} {
       allow read: if true;
-      allow create: if signedIn() && request.resource.data.ownerUid == request.auth.uid
+      // Só conta comercial registra local no mapa.
+      allow create: if signedIn()
+        && request.resource.data.ownerUid == request.auth.uid
         && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.accountType == 'commercial';
-      allow update, delete: if signedIn() && resource.data.ownerUid == request.auth.uid;
+      allow update: if signedIn()
+        && resource.data.ownerUid == request.auth.uid
+        && noChanged(['ownerUid']);
+      allow delete: if signedIn() && resource.data.ownerUid == request.auth.uid;
+    }
+
+    match /playlists/{playlistId} {
+      // Leitura pública: playlist é compartilhada no feed.
+      allow read: if true;
+      allow create: if signedIn() && request.resource.data.ownerUid == request.auth.uid;
+      allow update: if signedIn()
+        && resource.data.ownerUid == request.auth.uid
+        && noChanged(['ownerUid']);
+      allow delete: if signedIn() && resource.data.ownerUid == request.auth.uid;
+    }
+
+    match /presence/{uid} {
+      allow read: if signedIn();
+      allow write: if isOwner(uid);
+    }
+
+    match /statsEvents/{eventId} {
+      allow create: if signedIn()
+        && request.resource.data.actorUid == request.auth.uid
+        && request.resource.data.type in ['profileVisit', 'mapView', 'directions', 'flyerView'];
+      // Só o alvo lê (estatísticas do dono). Query precisa filtrar targetUid.
+      allow read: if signedIn() && resource.data.targetUid == request.auth.uid;
+      allow update, delete: if false;
     }
 
     match /reports/{reportId} {
@@ -111,9 +304,9 @@ service cloud.firestore {
       allow read, update, delete: if false; // moderação via painel/Admin SDK
     }
 
-    match /statsEvents/{eventId} {
-      allow create: if signedIn();
-      allow read, update, delete: if false; // agregação via Cloud Functions
+    // Qualquer outra coleção/caminho: negado.
+    match /{document=**} {
+      allow read, write: if false;
     }
   }
 }

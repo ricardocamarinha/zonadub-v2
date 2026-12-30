@@ -5,23 +5,22 @@ Este guia coloca o ZonaDub no ar em duas etapas:
 - **Etapa 1 (hoje):** GitHub + Vercel, sem nenhuma chave. O site abre público
   em **modo demo** — perfeito para testar a interface no seu celular e mandar o
   link para outras pessoas verem.
-- **Etapa 2 (real):** ligar o Firebase (login Google, perfil e uploads reais).
-  Depois disso falta um passo de código aqui do nosso lado (explicado no fim)
-  para feed, coletivos e mensagens serem compartilhados de verdade entre as
-  pessoas.
+- **Etapa 2 (real):** ligar o Firebase. Com as variáveis preenchidas, o app
+  inteiro passa a ser real: login Google, @ único, feed, coletivos,
+  mensagens, flyers, locais, playlists, notificações e uploads
+  compartilhados entre as pessoas em tempo real.
 
 > ⚠️ **Aviso honesto antes de começar**
 >
 > - **Só Vercel = demo.** Os dados são de exemplo (Marina, Paulo, flyers de
 >   teste…), ficam só no aparelho de quem abre, resetam ao recarregar e **não**
 >   são compartilhados entre pessoas. O login Google é simulado.
-> - **Com Firebase (Etapa 2):** login Google de verdade, registro com @ único,
->   perfil e upload de foto/vídeo/tune reais passam a funcionar.
-> - **Ainda não liga sozinho:** feed, coletivos, mensagens, playlists e
->   favoritos compartilhados entre pessoas. Hoje eles leem do store demo; a
->   troca da fonte de dados para o Firestore é o **próximo passo de código**
->   aqui. No fim deste guia está o que você precisa me mandar para eu ligar
->   isso (domínio da Vercel + config web do Firebase — **não é senha**).
+> - **Com Firebase (Etapa 2):** tudo real e compartilhado — login Google,
+>   registro com @ único, posts/tunes/flyers, coletivos (1 por conta),
+>   conversas, playlists, locais favoritos, notificações, créditos do
+>   anúncio (ainda simulado, saldo salvo) e uploads no Storage.
+> - **Obrigatório publicar regras + índices** (passo 2.7): sem isso o app
+>   real não lê nem grava. Sem as variáveis do Firebase, continua demo.
 
 ---
 
@@ -200,17 +199,22 @@ caminhos:
 2. **Storage → Regras**: mesmo processo com `storage.rules` → **Publicar**.
 3. **Índices:** o console não aceita colar o `firestore.indexes.json`
    inteiro. Em **Firestore Database → Índices → Índices compostos → Criar
-   índice**, crie os 5 índices do arquivo (coleção → campos na ordem):
+   índice**, crie os índices compostos do arquivo (coleção → campos na ordem):
+   - `conversations`: `participantUids` contém (array-contains),
+     `updatedAt` decrescente
    - `posts`: `coletivoId` crescente, `createdAt` decrescente
    - `posts`: `authorUid` crescente, `createdAt` decrescente
    - `flyers`: `zone` crescente, `startsAt` crescente
-   - `conversations`: `participantUids` contém (array-contains),
-     `updatedAt` decrescente
    - `venues`: `zone` crescente, `name` crescente
+   - `statsEvents`: `targetUid` crescente, `createdAt` decrescente
 
-   Se preferir, pule os índices por enquanto e me avise: eles só fazem falta
-   quando o feed/mensagens reais ligarem, e o erro do Firestore traz um
-   link que cria o índice que falta com um toque.
+   E em **Índices → Campo único**, ative o escopo **Grupo de coleções** para:
+   - `comments` → `createdAt`
+   - `followRequests` → `requesterUid`
+
+   Não pule: sem o índice de `conversations`, as mensagens não carregam.
+   Se faltar algum, o erro no console do navegador traz um link que cria o
+   índice com um toque.
 
 **Caminho B — Firebase CLI (precisa de computador/terminal):**
 
@@ -240,9 +244,8 @@ Cloud Functions — por enquanto **não** use ele; functions ficam para depois.)
 
 ## O que me mandar depois da Etapa 2
 
-Para eu fazer o próximo passo de código (ligar feed, coletivos, mensagens,
-playlists e favoritos no Firestore, para as pessoas se verem de verdade),
-me mande aqui na conversa:
+O backend real já está ligado no código. Para eu conferir a configuração e
+ajudar se algo falhar, me mande aqui na conversa:
 
 1. **O domínio da Vercel** (ex.: `zonadub-app.vercel.app`).
 2. **A config web do Firebase** — o bloco `firebaseConfig` do passo 2.5
@@ -252,8 +255,7 @@ me mande aqui na conversa:
    chave de conta de serviço (arquivo JSON de admin) nem token nenhum —
    nada disso é necessário.
 
-Com isso eu ligo a fonte de dados real, te devolvo o zip atualizado, você
-sobe no GitHub e a Vercel republica sozinha.
+Com isso eu confiro se está tudo certo e te ajudo no primeiro teste real.
 
 ---
 
@@ -281,5 +283,10 @@ sobe no GitHub e a Vercel republica sozinha.
 - [ ] Trocar foto/capa do perfil e recarregar: continua lá
 - [ ] Postar foto/tune: o arquivo sobe (aparece em Storage no console)
 - [ ] Nenhum erro de "domínio não autorizado" no login
+- [ ] Outra pessoa cria conta, posta uma tune e ela aparece no seu feed
+- [ ] Criar coletivo (só 1 por conta), outra pessoa entra e posta nele
+- [ ] Mandar mensagem para outra pessoa e ela responder em tempo real
+- [ ] Publicar flyer com endereço: pin temporário aparece no mapa
+- [ ] Assistir ao anúncio simulado, ganhar créditos e publicar o flyer
 
 Se qualquer item falhar, me mande um print do erro que eu corrijo.

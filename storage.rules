@@ -1,21 +1,29 @@
 rules_version = '2';
 
-// Uploads do ZonaDub: cada usuário escreve só na própria pasta.
-// Limites de tamanho por tipo; leitura pública (posts/flyers são públicos).
+// Uploads do ZonaDub: cada usuário escreve só na própria pasta
+// (users/{uid}/**), leitura pública (posts/flyers/perfis são públicos).
+// Escrita limitada a imagem/vídeo/áudio com menos de 50MB.
+// Delete é regra separada: no delete não há request.resource para validar.
 service firebase.storage {
   match /b/{bucket}/o {
     function signedIn() { return request.auth != null; }
     function isOwner(uid) { return signedIn() && request.auth.uid == uid; }
-    function isImage() { return request.resource.contentType.matches('image/.*'); }
-    function isVideo() { return request.resource.contentType.matches('video/.*'); }
-    function isAudio() { return request.resource.contentType.matches('audio/.*'); }
+    function isMedia() {
+      return request.resource.contentType != null
+        && (request.resource.contentType.matches('image/.*')
+          || request.resource.contentType.matches('video/.*')
+          || request.resource.contentType.matches('audio/.*'));
+    }
 
     match /users/{uid}/{allPaths=**} {
       allow read: if true;
-      allow write: if isOwner(uid)
+      allow create, update: if isOwner(uid)
         && request.resource.size < 50 * 1024 * 1024
-        && (isImage() || isVideo() || isAudio());
+        && isMedia();
+      allow delete: if isOwner(uid);
     }
+
+    // Qualquer outro caminho: negado.
     match /{allPaths=**} {
       allow read, write: if false;
     }
