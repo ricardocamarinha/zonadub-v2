@@ -6,18 +6,10 @@ import { GeocodeError, geocodeAddress } from '../lib/geocode';
 import type { Flyer, Zone } from '../types';
 import { Sheet } from './Sheet';
 import { UploadArea } from './UploadArea';
+import { uploadMedia } from '../lib/upload';
 
-/** Upload sob demanda: o SDK do Firebase só baixa quando alguém envia arquivo. */
-async function uploadFile(
-  uid: string,
-  folder: 'photos' | 'videos' | 'tunes',
-  file: File,
-  compress = false,
-): Promise<string> {
-  const storage = await import('../services/firebase/storage');
-  const finalFile = compress ? await storage.compressImage(file) : file;
-  return storage.uploadUserFile(uid, folder, finalFile);
-}
+/** Mídia: Cloudinary no modo real; no demo, URL local como sempre foi. */
+const uploadFile = uploadMedia;
 
 const ZONES: Zone[] = ['Centro', 'Zona Sul', 'Zona Leste', 'Zona Oeste', 'Zona Norte'];
 
