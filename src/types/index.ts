@@ -90,6 +90,7 @@ export interface Post {
 
 export interface Flyer {
   id: string;
+  authorUid?: string; // quem publicou (modo real; alimenta estatísticas)
   title: string;
   dateLabel: string;
   timeLabel: string;
@@ -115,6 +116,7 @@ export interface Flyer {
 
 export interface Venue {
   id: string;
+  ownerUid?: string; // conta comercial dona do local (modo real)
   name: string;
   username: string;
   type: 'Bar' | 'Comércio' | 'Praça';
