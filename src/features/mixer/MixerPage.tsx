@@ -4,6 +4,7 @@ import { nextId, useApp } from '../../app/store';
 import { demoTunes } from '../../data/demo';
 import {
   SynthTunePlayer,
+  audioContext,
   claimAudioFocus,
   registerAudioFocus,
   decodeAudioFile,
@@ -17,6 +18,7 @@ import {
   type SirenKind,
 } from '../../lib/audio';
 import { formatTime, normalizeSearch } from '../../lib/format';
+import { uploadOrDataUrl } from '../../lib/upload';
 import type { Tune } from '../../types';
 import {
   BookmarkIcon,
@@ -34,23 +36,8 @@ import { PlaylistCover } from '../../components/PlaylistUI';
 import { LibraryPlayerCard } from '../../components/LibraryPlayer';
 import { UploadArea } from '../../components/UploadArea';
 
-interface CustomSiren {
-  id: string;
-  name: string;
-  buffer: AudioBuffer;
-}
-
 function fileBaseName(file: File): string {
   return file.name.replace(/\.[^.]+$/, '').trim() || 'Sem título';
-}
-
-function readAsDataUrl(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result));
-    reader.onerror = () => reject(reader.error ?? new Error('Não foi possível ler o arquivo'));
-    reader.readAsDataURL(file);
-  });
 }
 
 function audioDurationSec(dataUrl: string): Promise<number> {
@@ -280,11 +267,13 @@ const SAMPLES: { kind: SampleKind; label: string }[] = [
 ];
 
 function SirensView({ hidden }: { hidden: boolean }) {
-  const { showToast } = useApp();
+  const { showToast, me, customSirens, addCustomSiren, removeCustomSiren } = useApp();
   const [mode, setMode] = useState<'hold' | 'toggle'>('hold');
   const [active, setActive] = useState<Set<string>>(new Set());
   const stoppers = useRef<Map<string, () => void>>(new Map());
-  const [customSirens, setCustomSirens] = useState<CustomSiren[]>([]);
+  // Buffers decodificados das sirenes salvas no store (audioUrl), por id.
+  const [sirenBuffers, setSirenBuffers] = useState<Record<string, AudioBuffer>>({});
+  const sirenLoadAttempted = useRef<Set<string>>(new Set());
   const [pendingSiren, setPendingSiren] = useState<{ file: File; name: string } | null>(null);
   const [importingSiren, setImportingSiren] = useState(false);
   const [freq, setFreq] = useState(440);
@@ -301,12 +290,14 @@ function SirensView({ hidden }: { hidden: boolean }) {
       return next;
     });
   };
-  const startOne = (id: string, start: () => () => void) => {
+  const startOne = (id: string, start: () => (() => void) | null) => {
     if (stoppers.current.has(id)) return;
-    stoppers.current.set(id, start());
+    const stop = start();
+    if (!stop) return; // ex.: sirene importada ainda carregando o buffer
+    stoppers.current.set(id, stop);
     setActive((prev) => new Set(prev).add(id));
   };
-  const padHandlers = (id: string, start: () => () => void) => ({
+  const padHandlers = (id: string, start: () => (() => void) | null) => ({
     onPointerDown: () => {
       if (mode === 'hold') startOne(id, start);
       else if (active.has(id)) stopSiren(id);
@@ -331,25 +322,61 @@ function SirensView({ hidden }: { hidden: boolean }) {
     };
   }, []);
 
-  const addCustomSiren = async () => {
+  // Baixa e decodifica o áudio das sirenes salvas (URL do Storage com
+  // Firebase, data URL no demo) pra tocar no pad. Cada id tenta uma vez;
+  // a recém-importada já entra com buffer pronto e não baixa de novo.
+  useEffect(() => {
+    customSirens.forEach((siren) => {
+      if (sirenBuffers[siren.id] || sirenLoadAttempted.current.has(siren.id)) return;
+      sirenLoadAttempted.current.add(siren.id);
+      void (async () => {
+        try {
+          const response = await fetch(siren.audioUrl);
+          if (!response.ok) throw new Error('download falhou');
+          const buffer = await audioContext().decodeAudioData(await response.arrayBuffer());
+          setSirenBuffers((prev) => ({ ...prev, [siren.id]: buffer }));
+        } catch {
+          showToast(`Não consegui carregar a sirene “${siren.name}”.`);
+        }
+      })();
+    });
+  }, [customSirens, sirenBuffers, showToast]);
+
+  const handleAddSiren = async () => {
     if (!pendingSiren || importingSiren) return;
     setImportingSiren(true);
     try {
-      const buffer = await decodeAudioFile(pendingSiren.file);
+      let buffer: AudioBuffer;
+      try {
+        buffer = await decodeAudioFile(pendingSiren.file);
+      } catch {
+        showToast('Não consegui ler esse áudio. Tenta outro arquivo.');
+        return;
+      }
       const name = pendingSiren.name.trim() || fileBaseName(pendingSiren.file);
-      setCustomSirens((prev) => [...prev, { id: nextId('siren'), name, buffer }]);
+      // Com Firebase sobe pro Storage e salva a URL no store; no demo,
+      // o mesmo caminho com data URL local.
+      let audioUrl: string;
+      try {
+        audioUrl = await uploadOrDataUrl(me?.uid, 'tunes', pendingSiren.file);
+      } catch {
+        showToast('Não consegui enviar a sirene. Tenta de novo.');
+        return;
+      }
+      const id = nextId('siren');
+      sirenLoadAttempted.current.add(id);
+      setSirenBuffers((prev) => ({ ...prev, [id]: buffer }));
+      addCustomSiren({ id, name, audioUrl });
       setPendingSiren(null);
       showToast(`Sirene “${name}” adicionada!`);
-    } catch {
-      showToast('Não consegui ler esse áudio. Tenta outro arquivo.');
     } finally {
       setImportingSiren(false);
     }
   };
 
-  const removeCustomSiren = (siren: CustomSiren) => {
+  const handleRemoveSiren = (siren: { id: string; name: string }) => {
     stopSiren(siren.id);
-    setCustomSirens((prev) => prev.filter((s) => s.id !== siren.id));
+    removeCustomSiren(siren.id);
     showToast(`Sirene “${siren.name}” excluída.`);
   };
 
@@ -418,7 +445,14 @@ function SirensView({ hidden }: { hidden: boolean }) {
               type="button"
               className={`siren-pad siren-pad--custom${active.has(siren.id) ? ' is-active' : ''}`}
               aria-pressed={active.has(siren.id)}
-              {...padHandlers(siren.id, () => startImportedSiren(siren.buffer))}
+              {...padHandlers(siren.id, () => {
+                const buffer = sirenBuffers[siren.id];
+                if (!buffer) {
+                  showToast('Sirene ainda carregando…');
+                  return null;
+                }
+                return startImportedSiren(buffer);
+              })}
             >
               {siren.name}
             </button>
@@ -426,7 +460,7 @@ function SirensView({ hidden }: { hidden: boolean }) {
               type="button"
               className="custom-siren-remove"
               aria-label={`Excluir sirene ${siren.name}`}
-              onClick={() => removeCustomSiren(siren)}
+              onClick={() => handleRemoveSiren(siren)}
             >
               ×
             </button>
@@ -449,7 +483,7 @@ function SirensView({ hidden }: { hidden: boolean }) {
             className="form mixer-import-form"
             onSubmit={(e) => {
               e.preventDefault();
-              void addCustomSiren();
+              void handleAddSiren();
             }}
           >
             <label>
@@ -584,7 +618,15 @@ export default function MixerPage() {
     if (!pendingTune || importingTune) return;
     setImportingTune(true);
     try {
-      const audioUrl = await readAsDataUrl(pendingTune.file);
+      // Com Firebase sobe pro Storage antes de entrar na biblioteca;
+      // no demo segue data URL local, como antes. (Sem capa neste fluxo.)
+      let audioUrl: string;
+      try {
+        audioUrl = await uploadOrDataUrl(me?.uid, 'tunes', pendingTune.file);
+      } catch {
+        showToast('Não consegui enviar a tune. Tenta de novo.');
+        return;
+      }
       const durationSec = await audioDurationSec(audioUrl);
       const title = pendingTune.title.trim() || fileBaseName(pendingTune.file);
       const tune: Tune = {
