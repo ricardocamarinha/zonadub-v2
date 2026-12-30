@@ -108,12 +108,18 @@ function LoggedOut() {
               username: username.trim().replace(/^@/, '').toLowerCase(),
             };
             if (isFirebaseConfigured) {
+              if (busy) return;
+              setBusy(true);
               try {
                 const { registerProfile } = await import('../../services/firebase/db');
                 await registerProfile(profile);
-              } catch {
-                showToast('Esse @ já está em uso ou a conexão falhou. Tenta outro.');
+              } catch (error) {
+                console.error('registerProfile', error);
+                const { registerErrorMessage } = await import('../../lib/username');
+                showToast(registerErrorMessage(error));
                 return;
+              } finally {
+                setBusy(false);
               }
             }
             registerDemo(profile);
@@ -146,9 +152,9 @@ function LoggedOut() {
           <button
             type="submit"
             className="btn btn--primary btn--block"
-            disabled={taken || !accepted}
+            disabled={taken || !accepted || busy}
           >
-            Criar conta e entrar
+            {busy ? 'Criando conta…' : 'Criar conta e entrar'}
           </button>
         </form>
       </div>
