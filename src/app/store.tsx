@@ -148,6 +148,10 @@ interface AppStore {
   /** Tunes importadas do celular (aba Minhas); vivem na sessão do demo. */
   importedTunes: Tune[];
   addImportedTune: (tune: Tune) => void;
+  /** Sirenes importadas do celular, persistidas por usuário no modo real. */
+  customSirens: { id: string; name: string; audioUrl: string }[];
+  addCustomSiren: (siren: { id: string; name: string; audioUrl: string }) => void;
+  removeCustomSiren: (id: string) => void;
   savedTunes: Tune[];
   likedTunes: Tune[];
   /** Tunes recomendadas ("Para você" do Mixer): postadas no feed por outras pessoas. */
@@ -166,6 +170,9 @@ export function nextId(prefix: string): string {
   return `${prefix}-${idCounter}`;
 }
 
+/** Com Firebase configurado, os dados vêm do Firestore; sem, modo demo local. */
+const REAL = isFirebaseConfigured;
+
 export function AppProvider({ children }: { children: ReactNode }) {
   // Reabre onde a pessoa estava: só aba principal e parte do Mixer.
   // Chat/coletivo aberto e folhas não são restaurados.
@@ -174,17 +181,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [mixerPart, setMixerPart] = useState<MixerPart>(initialNavigation.mixerPart);
   const [importedTunes, setImportedTunes] = useState<Tune[]>([]);
   const [theme, setTheme] = useState<Theme>('dark');
-  const [users, setUsers] = useState(demoUsers);
-  const [meUid, setMeUid] = useState<string | null>(DEMO_ME_UID);
-  const [posts, setPosts] = useState(demoPosts);
-  const [flyers, setFlyers] = useState(demoFlyers);
-  const [venues, setVenues] = useState(demoVenues);
-  const [coletivos, setColetivos] = useState(demoColetivos);
-  const [conversations, setConversations] = useState(() =>
-    sortConversationsByLastActivity(demoConversations),
+  const [users, setUsers] = useState(REAL ? {} : demoUsers);
+  const [meUid, setMeUid] = useState<string | null>(REAL ? null : DEMO_ME_UID);
+  const [posts, setPosts] = useState<Post[]>(REAL ? [] : demoPosts);
+  const [flyers, setFlyers] = useState<Flyer[]>(REAL ? [] : demoFlyers);
+  const [venues, setVenues] = useState<Venue[]>(REAL ? [] : demoVenues);
+  const [coletivos, setColetivos] = useState<Coletivo[]>(REAL ? [] : demoColetivos);
+  const [conversations, setConversations] = useState<Conversation[]>(() =>
+    REAL ? [] : sortConversationsByLastActivity(demoConversations),
   );
-  const [notifications, setNotifications] = useState(demoNotifications);
-  const [following, setFollowing] = useState<Set<string>>(new Set(['marina', 'bia', 'luh']));
+  const [notifications, setNotifications] = useState<AppNotification[]>(REAL ? [] : demoNotifications);
+  const [following, setFollowing] = useState<Set<string>>(new Set(REAL ? [] : ['marina', 'bia', 'luh']));
   const [followRequested, setFollowRequested] = useState<Set<string>>(new Set());
   // Estado apenas em memória: ao atualizar a página, volta vazio e quem já era
   // seguido aparece nos posts só com foto e nome, sem o botão "Seguindo".
@@ -209,9 +216,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [createKind, setCreateKind] = useState<CreateKind>(null);
   const [composerDraft, setComposerDraft] = useState('');
   const [sendTarget, setSendTarget] = useState<SendTarget | null>(null);
-  const [playlists, setPlaylists] = useState<Playlist[]>(demoPlaylists);
+  const [playlists, setPlaylists] = useState<Playlist[]>(REAL ? [] : demoPlaylists);
   const [savedPlaylistIds, setSavedPlaylistIds] = useState<Set<string>>(new Set());
   const [playlistTune, setPlaylistTune] = useState<Tune | null>(null);
+  const [customSirens, setCustomSirens] = useState<{ id: string; name: string; audioUrl: string }[]>([]);
 
   const me = meUid ? (users[meUid] ?? null) : null;
 
@@ -228,6 +236,77 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (toastTimer.current) window.clearTimeout(toastTimer.current);
     toastTimer.current = window.setTimeout(() => setToast(null), 3200);
   }, []);
+
+  /** Executa ação no Firestore (modo real); erro vira aviso curto, sem tela branca. */
+  const backend = useCallback(
+    (fn: (m: typeof import('../services/firebase/backend')) => Promise<unknown>) => {
+      if (!REAL) return;
+      void import('../services/firebase/backend')
+        .then(fn)
+        .catch(() => showToast('Não deu para salvar agora. Confira sua internet.'));
+    },
+    [showToast],
+  );
+
+  // Modo real: login Google persiste; dados em tempo real do Firestore.
+  useEffect(() => {
+    if (!REAL) return;
+    let unsubAuth: (() => void) | undefined;
+    let unsubBackend: (() => void) | undefined;
+    let cancelled = false;
+    void (async () => {
+      const authMod = await import('../services/firebase/auth');
+      const backendMod = await import('../services/firebase/backend');
+      if (cancelled) return;
+      unsubAuth = authMod.watchAuth((user) => {
+        setMeUid(user?.uid ?? null);
+        setJustFollowed(new Set());
+        setJustFollowRequested(new Set());
+        unsubBackend?.();
+        unsubBackend = backendMod.subscribeBackend(
+          user?.uid ?? null,
+          (state) => {
+            setUsers(state.users);
+            setPosts(state.posts);
+            setFlyers(state.flyers);
+            setVenues(state.venues);
+            setColetivos(state.coletivos);
+            setConversations(state.conversations);
+            setNotifications(state.notifications);
+            setFollowing(state.following);
+            setFollowRequested(state.followRequested);
+            setBlocked(state.blocked);
+            setHiddenFrom(state.hiddenFrom);
+            setPlaylists(state.playlists);
+            setSavedPlaylistIds(state.savedPlaylistIds);
+            setImportedTunes(state.importedTunes);
+            setCustomSirens(state.customSirens);
+          },
+          (msg) => showToast(msg),
+        );
+      });
+    })().catch(() => showToast('Não deu para conectar ao servidor.'));
+    return () => {
+      cancelled = true;
+      unsubAuth?.();
+      unsubBackend?.();
+    };
+  }, [showToast]);
+
+  // Presença online enquanto logado com perfil criado.
+  const hasProfile = Boolean(meUid && users[meUid]);
+  useEffect(() => {
+    if (!REAL || !meUid || !hasProfile) return;
+    let stop: (() => void) | undefined;
+    let cancelled = false;
+    void import('../services/firebase/backend').then((m) => {
+      if (!cancelled) stop = m.startPresence(meUid);
+    });
+    return () => {
+      cancelled = true;
+      stop?.();
+    };
+  }, [meUid, hasProfile]);
 
   const setTab = useCallback((next: Tab) => {
     setTabState(next);
@@ -250,11 +329,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
     (patch: Partial<UserProfile>) => {
       if (!meUid) return;
       setUsers((prev) => ({ ...prev, [meUid]: { ...prev[meUid], ...patch } }));
-      if (isFirebaseConfigured) {
-        void import('../services/firebase/db').then((m) => m.updateProfile(meUid, patch));
-      }
+      backend((m) => m.updateProfileDoc(meUid, patch));
     },
-    [meUid],
+    [meUid, backend],
   );
 
   const patchPost = useCallback((postId: string, patch: (p: Post) => Post) => {
@@ -294,6 +371,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
       showToast,
       profileUid,
       openProfile: (uid) => {
+        if (uid && meUid && uid !== meUid) {
+          backend((m) => m.recordStatsEvent(meUid, 'profileVisit', { targetUid: uid }));
+        }
         setProfileUid(uid);
         setColetivoId(null);
         setConversationId(null);
@@ -310,11 +390,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
         setConversationId(id);
         if (id) {
           setConversations((prev) => prev.map((c) => (c.id === id ? { ...c, unread: 0 } : c)));
+          if (meUid) backend((m) => m.markConversationReadDoc(meUid, id));
         }
       },
       openChatWith: (uid) => {
         const existing = conversations.find((c) => c.otherUid === uid);
-        const id = existing?.id ?? nextId('conv');
+        const id =
+          existing?.id ?? (REAL && meUid ? [meUid, uid].sort().join('_') : nextId('conv'));
+        if (REAL && meUid && !existing) backend((m) => m.ensureConversation(meUid, uid));
         if (!existing) {
           setConversations((prev) => [
             {
@@ -347,6 +430,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
       clearFocusVenue: () => setFocusVenueId(null),
       focusFlyer,
       goToFlyer: (flyer) => {
+        if (meUid && flyer.authorUid) {
+          backend((m) =>
+            m.recordStatsEvent(meUid, 'flyerView', { targetUid: flyer.authorUid, flyerId: flyer.id }),
+          );
+        }
         setFocusFlyer(flyer);
         setTabState('map');
         setProfileUid(null);
@@ -405,21 +493,28 @@ export function AppProvider({ children }: { children: ReactNode }) {
         }
       },
       updateMe,
-      toggleLike: (postId) =>
+      toggleLike: (postId) => {
+        const target = posts.find((p) => p.id === postId);
         patchPost(postId, (p) => ({
           ...p,
           likedByMe: !p.likedByMe,
           likeCount: p.likeCount + (p.likedByMe ? -1 : 1),
-        })),
-      toggleRepost: (postId) =>
+        }));
+        if (target && meUid && me) backend((m) => m.toggleLikeDoc(meUid, target, me.name));
+      },
+      toggleRepost: (postId) => {
+        const target = posts.find((p) => p.id === postId);
         patchPost(postId, (p) => ({
           ...p,
           repostedByMe: !p.repostedByMe,
           repostCount: p.repostCount + (p.repostedByMe ? -1 : 1),
-        })),
+        }));
+        if (target && meUid && me) backend((m) => m.toggleRepostDoc(meUid, target, me.name));
+      },
       toggleSave: (postId) => {
         const target = posts.find((p) => p.id === postId);
         patchPost(postId, (p) => ({ ...p, savedByMe: !p.savedByMe }));
+        if (target && meUid) backend((m) => m.toggleSaveDoc(meUid, target));
         if (target?.playlist) {
           const playlistId = target.playlist.id;
           // Garante a playlist na Biblioteca mesmo se veio só como snapshot do post.
@@ -432,6 +527,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
             else next.add(playlistId);
             return next;
           });
+          if (meUid) backend((m) => m.setSavedPlaylist(meUid, playlistId, !target.savedByMe));
         }
         showToast(
           target?.savedByMe
@@ -449,9 +545,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
           ...p,
           comments: [...p.comments, { id: nextId('comment'), authorUid: meUid, text: text.trim() }],
         }));
+        const target = posts.find((p) => p.id === postId);
+        if (target && me) backend((m) => m.addCommentDoc(meUid, target, text.trim(), me.name));
       },
-      addPost: (post) => setPosts((prev) => [post, ...prev]),
-      addFlyer: (flyer) => setFlyers((prev) => [flyer, ...prev]),
+      addPost: (post) => {
+        setPosts((prev) => [post, ...prev]);
+        backend((m) => m.createPostDoc(post));
+      },
+      addFlyer: (flyer) => {
+        setFlyers((prev) => [flyer, ...prev]);
+        if (meUid) backend((m) => m.createFlyerDoc(flyer, meUid));
+      },
       addColetivo: (coletivo) => {
         // Cada conta só pode criar um coletivo.
         if (coletivo.ownerUid && coletivos.some((c) => c.ownerUid === coletivo.ownerUid)) {
@@ -459,12 +563,21 @@ export function AppProvider({ children }: { children: ReactNode }) {
           return;
         }
         setColetivos((prev) => [coletivo, ...prev]);
+        backend((m) => m.createColetivoDoc(coletivo));
       },
-      toggleJoinColetivo: (id) =>
+      toggleJoinColetivo: (id) => {
+        const target = coletivos.find((c) => c.id === id);
         setColetivos((prev) =>
           prev.map((c) => (c.id === id ? { ...c, joinedByMe: !c.joinedByMe } : c)),
-        ),
-      addVenue: (venue) => setVenues((prev) => [venue, ...prev]),
+        );
+        if (target && meUid && me) {
+          backend((m) => m.setColetivoMembership(meUid, target, !target.joinedByMe, me.name));
+        }
+      },
+      addVenue: (venue) => {
+        setVenues((prev) => [venue, ...prev]);
+        if (meUid) backend((m) => m.createVenueDoc(venue, meUid));
+      },
       toggleFavoriteVenue: (venueId) => {
         if (!meUid || !me) {
           showToast('Entre na sua conta para favoritar locais');
@@ -496,6 +609,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
           timeLabel: 'agora',
         };
         setConversations((prev) => appendMessageToPerson(prev, uid, message, () => nextId('conv')));
+        if (me) backend((m) => m.sendMessageDoc(meUid, uid, { postId }, me.name));
         showToast(`Post enviado para @${users[uid]?.username ?? ''}`);
       },
       sendPostToColetivo: (postId, targetColetivoId) => {
@@ -517,6 +631,21 @@ export function AppProvider({ children }: { children: ReactNode }) {
           },
           ...prev,
         ]);
+        backend((m) =>
+          m.createPostDoc({
+            ...original,
+            id: nextId('post'),
+            authorUid: meUid,
+            coletivoId: targetColetivoId,
+            createdLabel: 'agora',
+            sentToColetivo: true,
+            comments: [],
+            likeCount: 0,
+            likedByMe: false,
+            repostCount: 0,
+            repostedByMe: false,
+          }),
+        );
         showToast('Post enviado para o coletivo');
       },
       sendFlyerToPerson: (flyerId, uid) => {
@@ -529,6 +658,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
           timeLabel: 'agora',
         };
         setConversations((prev) => appendMessageToPerson(prev, uid, message, () => nextId('conv')));
+        if (me) backend((m) => m.sendMessageDoc(meUid, uid, { flyer }, me.name));
         showToast(`Flyer enviado para @${users[uid]?.username ?? ''}`);
       },
       sendFlyerToColetivo: (flyerId, targetColetivoId) => {
@@ -553,6 +683,24 @@ export function AppProvider({ children }: { children: ReactNode }) {
           },
           ...prev,
         ]);
+        backend((m) =>
+          m.createPostDoc({
+            id: nextId('post'),
+            authorUid: meUid,
+            kind: 'flyer',
+            text: '',
+            flyer,
+            coletivoId: targetColetivoId,
+            createdLabel: 'agora',
+            likeCount: 0,
+            likedByMe: false,
+            repostCount: 0,
+            repostedByMe: false,
+            savedByMe: false,
+            comments: [],
+            sentToColetivo: true,
+          }),
+        );
         showToast('Flyer enviado para o coletivo');
       },
       playlists,
@@ -569,6 +717,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
           tunes: tune ? [tune] : [],
         };
         setPlaylists((prev) => [playlist, ...prev]);
+        backend((m) => m.savePlaylistDoc(playlist));
         showToast(
           tune
             ? `Playlist “${playlist.name}” criada com “${tune.title}”`
@@ -585,14 +734,22 @@ export function AppProvider({ children }: { children: ReactNode }) {
         setPlaylists((prev) =>
           prev.map((pl) => (pl.id === playlistId ? { ...pl, tunes: [...pl.tunes, tune] } : pl)),
         );
+        backend((m) => m.savePlaylistDoc({ ...target, tunes: [...target.tunes, tune] }));
         showToast(`“${tune.title}” adicionada a “${target.name}”`);
       },
-      removeTuneFromPlaylist: (playlistId, tuneId) =>
+      removeTuneFromPlaylist: (playlistId, tuneId) => {
+        const target = playlists.find((pl) => pl.id === playlistId);
         setPlaylists((prev) =>
           prev.map((pl) =>
             pl.id === playlistId ? { ...pl, tunes: pl.tunes.filter((t) => t.id !== tuneId) } : pl,
           ),
-        ),
+        );
+        if (target) {
+          backend((m) =>
+            m.savePlaylistDoc({ ...target, tunes: target.tunes.filter((t) => t.id !== tuneId) }),
+          );
+        }
+      },
       deletePlaylist: (playlistId) => {
         setPlaylists((prev) => prev.filter((pl) => pl.id !== playlistId));
         setSavedPlaylistIds((prev) => {
@@ -600,6 +757,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
           next.delete(playlistId);
           return next;
         });
+        backend((m) => m.deletePlaylistDoc(playlistId));
         showToast('Playlist excluída');
       },
       toggleSavePlaylist: (playlistId) => {
@@ -613,6 +771,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         setPosts((prev) =>
           prev.map((p) => (p.playlist?.id === playlistId ? { ...p, savedByMe: !wasSaved } : p)),
         );
+        if (meUid) backend((m) => m.setSavedPlaylist(meUid, playlistId, !wasSaved));
         showToast(wasSaved ? 'Playlist removida da Biblioteca' : 'Playlist salva na Biblioteca');
       },
       publishPlaylistToFeed: (playlistId) => {
@@ -635,6 +794,22 @@ export function AppProvider({ children }: { children: ReactNode }) {
           },
           ...prev,
         ]);
+        backend((m) =>
+          m.createPostDoc({
+            id: nextId('post'),
+            authorUid: meUid,
+            kind: 'playlist',
+            text: '',
+            playlist,
+            createdLabel: 'agora',
+            likeCount: 0,
+            likedByMe: false,
+            repostCount: 0,
+            repostedByMe: false,
+            savedByMe: false,
+            comments: [],
+          }),
+        );
         showToast(`Playlist “${playlist.name}” publicada no feed`);
       },
       sendPlaylistToPerson: (playlistId, uid) => {
@@ -647,6 +822,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
           timeLabel: 'agora',
         };
         setConversations((prev) => appendMessageToPerson(prev, uid, message, () => nextId('conv')));
+        if (me) backend((m) => m.sendMessageDoc(meUid, uid, { playlist }, me.name));
         showToast(`Playlist enviada para @${users[uid]?.username ?? ''}`);
       },
       sendPlaylistToColetivo: (playlistId, targetColetivoId) => {
@@ -671,6 +847,24 @@ export function AppProvider({ children }: { children: ReactNode }) {
           },
           ...prev,
         ]);
+        backend((m) =>
+          m.createPostDoc({
+            id: nextId('post'),
+            authorUid: meUid,
+            kind: 'playlist',
+            text: '',
+            playlist,
+            coletivoId: targetColetivoId,
+            createdLabel: 'agora',
+            likeCount: 0,
+            likedByMe: false,
+            repostCount: 0,
+            repostedByMe: false,
+            savedByMe: false,
+            comments: [],
+            sentToColetivo: true,
+          }),
+        );
         showToast('Playlist enviada para o coletivo');
       },
       sendChatMessage: (convId, text) => {
@@ -683,6 +877,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
             timeLabel: 'agora',
           }),
         );
+        const conv = conversations.find((c) => c.id === convId);
+        if (REAL && conv && me) {
+          backend((m) => m.sendMessageDoc(meUid, conv.otherUid, { text: text.trim() }, me.name));
+          return;
+        }
         // Resposta simulada do modo demo.
         window.setTimeout(() => {
           setConversations((prev) => {
@@ -703,8 +902,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
           });
         }, 1400);
       },
-      markConversationRead: (id) =>
-        setConversations((prev) => prev.map((c) => (c.id === id ? { ...c, unread: 0 } : c))),
+      markConversationRead: (id) => {
+        setConversations((prev) => prev.map((c) => (c.id === id ? { ...c, unread: 0 } : c)));
+        if (meUid) backend((m) => m.markConversationReadDoc(meUid, id));
+      },
       toggleFollow: (uid) => {
         const target = users[uid];
         if (target?.isPrivate && !following.has(uid)) {
@@ -721,6 +922,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
             else next.add(uid);
             return next;
           });
+          if (meUid && me) backend((m) => m.setFollowRequest(meUid, uid, !cancelling, me.name));
           return;
         }
         const unfollowing = following.has(uid);
@@ -736,37 +938,64 @@ export function AppProvider({ children }: { children: ReactNode }) {
           else next.add(uid);
           return next;
         });
+        if (meUid && me) backend((m) => m.setFollowing(meUid, uid, !unfollowing, me.name));
       },
-      toggleBlock: (uid) =>
+      toggleBlock: (uid) => {
+        const on = !blocked.has(uid);
         setBlocked((prev) => {
           const next = new Set(prev);
           if (next.has(uid)) next.delete(uid);
           else next.add(uid);
           return next;
-        }),
-      toggleHiddenFrom: (uid) =>
+        });
+        if (meUid) backend((m) => m.setRelation(meUid, 'blocked', uid, on));
+      },
+      toggleHiddenFrom: (uid) => {
+        const on = !hiddenFrom.has(uid);
         setHiddenFrom((prev) => {
           const next = new Set(prev);
           if (next.has(uid)) next.delete(uid);
           else next.add(uid);
           return next;
-        }),
+        });
+        if (meUid) backend((m) => m.setRelation(meUid, 'hiddenFrom', uid, on));
+      },
       earnCredits: (amount) => {
         if (!meUid) return;
         setUsers((prev) => ({
           ...prev,
           [meUid]: { ...prev[meUid], credits: prev[meUid].credits + amount },
         }));
+        // Anúncio simulado nesta fase: saldo persiste com delta fixo validado nas regras.
+        backend((m) => m.adjustCredits(meUid, 10));
       },
       spendCredits: (amount) => {
-        if (!me || me.credits < amount) return false;
-        updateMe({ credits: me.credits - amount });
+        if (!me || !meUid || me.credits < amount) return false;
+        setUsers((prev) => ({
+          ...prev,
+          [meUid]: { ...prev[meUid], credits: prev[meUid].credits - amount },
+        }));
+        backend((m) => m.adjustCredits(meUid, -10));
         return true;
       },
-      markNotificationsRead: () =>
-        setNotifications((prev) => prev.map((n) => ({ ...n, read: true }))),
+      markNotificationsRead: () => {
+        setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
+        if (meUid) backend((m) => m.markAllNotificationsRead(meUid));
+      },
       importedTunes,
-      addImportedTune: (tune) => setImportedTunes((prev) => [tune, ...prev]),
+      addImportedTune: (tune) => {
+        setImportedTunes((prev) => [tune, ...prev]);
+        if (meUid) backend((m) => m.saveImportedTune(meUid, tune));
+      },
+      customSirens,
+      addCustomSiren: (siren) => {
+        setCustomSirens((prev) => [siren, ...prev.filter((x) => x.id !== siren.id)]);
+        if (meUid) backend((m) => m.saveCustomSiren(meUid, siren));
+      },
+      removeCustomSiren: (id) => {
+        setCustomSirens((prev) => prev.filter((x) => x.id !== id));
+        if (meUid) backend((m) => m.deleteCustomSiren(meUid, id));
+      },
       savedTunes: posts.filter((p) => p.tune && p.savedByMe).map((p) => p.tune!),
       likedTunes: posts.filter((p) => p.tune && p.likedByMe).map((p) => p.tune!),
       // "Para você": tunes que outras pessoas postaram no feed, por engajamento
@@ -792,9 +1021,18 @@ export function AppProvider({ children }: { children: ReactNode }) {
         if (viewedVideoIds.current.has(postId)) return; // 1x por sessão
         viewedVideoIds.current.add(postId);
         patchPost(postId, (p) => ({ ...p, viewCount: (p.viewCount ?? 0) + 1 }));
+        backend((m) => m.registerViewDoc(postId));
       },
-      toggleHideLikes: (postId) => patchPost(postId, (p) => ({ ...p, hideLikes: !p.hideLikes })),
-      toggleHideViews: (postId) => patchPost(postId, (p) => ({ ...p, hideViews: !p.hideViews })),
+      toggleHideLikes: (postId) => {
+        const target = posts.find((p) => p.id === postId);
+        patchPost(postId, (p) => ({ ...p, hideLikes: !p.hideLikes }));
+        backend((m) => m.setPostHideFlag(postId, 'hideLikes', !target?.hideLikes));
+      },
+      toggleHideViews: (postId) => {
+        const target = posts.find((p) => p.id === postId);
+        patchPost(postId, (p) => ({ ...p, hideViews: !p.hideViews }));
+        backend((m) => m.setPostHideFlag(postId, 'hideViews', !target?.hideViews));
+      },
     }),
     [
       tab,
@@ -836,6 +1074,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       meUid,
       updateMe,
       patchPost,
+      backend,
+      customSirens,
     ],
   );
 
