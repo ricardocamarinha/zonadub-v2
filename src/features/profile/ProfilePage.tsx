@@ -32,7 +32,7 @@ import { SynthTunePlayer, claimAudioFocus, registerAudioFocus } from '../../lib/
 import { demoStats } from '../../data/demo';
 import { isFirebaseConfigured } from '../../services/firebase/env';
 import { formatCount } from '../../lib/format';
-import { readAsDataUrl, uploadOrDataUrl } from '../../lib/upload';
+import { readAsDataUrl, uploadMedia, uploadOrDataUrl } from '../../lib/upload';
 import type { UserProfile } from '../../types';
 
 type ProfileView = 'main' | 'edit' | 'privacy' | 'stats' | 'followers' | 'following' | 'settings';
@@ -693,10 +693,9 @@ export function ProfilePage({ viewingUid }: { viewingUid?: string }) {
               onFile={async (file) => {
                 setPinnedFile({ name: file.name, size: file.size, type: file.type });
                 try {
-                  // Com Firebase sobe pro Storage e salva a URL; no demo,
-                  // uploadUserFile devolve URL local, como antes.
-                  const storage = await import('../../services/firebase/storage');
-                  const audioUrl = await storage.uploadUserFile(user.uid, 'tunes', file);
+                  // No modo real sobe a mídia (Cloudinary) e salva a URL;
+                  // no demo, URL local, como antes.
+                  const audioUrl = await uploadMedia(user.uid, 'tunes', file);
                   updateMe({
                     pinnedMusic: {
                       title: file.name.replace(/\.\w+$/, ''),
