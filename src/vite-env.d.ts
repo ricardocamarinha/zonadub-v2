@@ -8,6 +8,8 @@ interface ImportMetaEnv {
   readonly VITE_FIREBASE_MESSAGING_SENDER_ID?: string;
   readonly VITE_FIREBASE_APP_ID?: string;
   readonly VITE_FIREBASE_VAPID_KEY?: string;
+  readonly VITE_CLOUDINARY_CLOUD_NAME?: string;
+  readonly VITE_CLOUDINARY_UPLOAD_PRESET?: string;
   readonly VITE_MAPTILER_KEY?: string;
   readonly VITE_ADMOB_REWARDED_ANDROID?: string;
   readonly VITE_ADSENSE_REWARDED_WEB?: string;
