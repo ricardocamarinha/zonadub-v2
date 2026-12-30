@@ -15,6 +15,7 @@ import {
   type Unsubscribe,
 } from 'firebase/firestore';
 import { db, isFirebaseConfigured } from './config';
+import { UsernameTakenError, buildProfileDoc, normalizeUsername } from '../../lib/username';
 import type { Post, UserProfile } from '../../types';
 
 /**
@@ -31,23 +32,30 @@ export async function getUserProfile(uid: string): Promise<UserProfile | null> {
 
 export async function isUsernameAvailable(username: string): Promise<boolean> {
   if (!db) return true;
-  const snap = await getDoc(doc(db, 'usernames', username.toLowerCase()));
+  const snap = await getDoc(doc(db, 'usernames', normalizeUsername(username)));
   return !snap.exists();
 }
 
-/** Registro no primeiro acesso: reserva o @ e cria o perfil numa transação. */
+/**
+ * Registro no primeiro acesso: reserva o @ e cria o perfil numa transação.
+ * Idempotente: se uma tentativa anterior já reservou o @ para este uid
+ * (ou o perfil já existe), conclui sem erro em vez de acusar @ em uso.
+ */
 export async function registerProfile(profile: UserProfile): Promise<void> {
   if (!db) throw new Error('Firebase não configurado.');
-  const username = profile.username.toLowerCase();
+  const username = normalizeUsername(profile.username);
   await runTransaction(db, async (tx) => {
     const usernameRef = doc(db!, 'usernames', username);
-    const existing = await tx.get(usernameRef);
-    if (existing.exists()) throw new Error('Esse @ já está em uso.');
-    tx.set(usernameRef, { uid: profile.uid, createdAt: serverTimestamp() });
-    const clean = Object.fromEntries(
-      Object.entries({ ...profile, username, credits: 0 }).filter(([, v]) => v !== undefined),
-    );
-    tx.set(doc(db!, 'users', profile.uid), { ...clean, createdAt: serverTimestamp() });
+    const userRef = doc(db!, 'users', profile.uid);
+    const [existing, existingProfile] = await Promise.all([tx.get(usernameRef), tx.get(userRef)]);
+    if (existingProfile.exists()) return;
+    if (existing.exists() && existing.data().uid !== profile.uid) {
+      throw new UsernameTakenError();
+    }
+    if (!existing.exists()) {
+      tx.set(usernameRef, { uid: profile.uid, createdAt: serverTimestamp() });
+    }
+    tx.set(userRef, { ...buildProfileDoc(profile), createdAt: serverTimestamp() });
   });
 }
 
