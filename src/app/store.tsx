@@ -1,0 +1,849 @@
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
+import {
+  DEMO_ME_UID,
+  demoColetivos,
+  demoConversations,
+  demoFlyers,
+  demoNotifications,
+  demoPlaylists,
+  demoPosts,
+  demoUsers,
+  demoVenues,
+} from '../data/demo';
+import {
+  appendMessageToConversation,
+  appendMessageToPerson,
+  sortConversationsByLastActivity,
+} from '../lib/conversations';
+import { loadLastNavigation, saveLastMixerPart, saveLastTab } from '../lib/navigationState';
+import { isFirebaseConfigured } from '../services/firebase/env';
+import type {
+  AppNotification,
+  Coletivo,
+  Conversation,
+  Flyer,
+  MixerPart,
+  Playlist,
+  Post,
+  Tab,
+  Tune,
+  UserProfile,
+  Venue,
+} from '../types';
+
+export type Theme = 'dark' | 'light';
+export type CreateKind = 'text' | 'photo' | 'video' | 'post' | 'tune' | 'flyer' | 'coletivo' | null;
+export type { MixerPart };
+
+/** O que o seletor de destino vai enviar: um post ou um flyer. */
+export type SendTarget =
+  { kind: 'post'; id: string } | { kind: 'flyer'; id: string } | { kind: 'playlist'; id: string };
+
+interface AppStore {
+  tab: Tab;
+  setTab: (tab: Tab) => void;
+  mixerPart: MixerPart;
+  setMixerPart: (part: MixerPart) => void;
+  /** Vai direto para Mixer > Biblioteca (barra flutuante do player). */
+  openLibrary: () => void;
+  theme: Theme;
+  toggleTheme: () => void;
+  me: UserProfile | null;
+  users: Record<string, UserProfile>;
+  posts: Post[];
+  flyers: Flyer[];
+  venues: Venue[];
+  coletivos: Coletivo[];
+  conversations: Conversation[];
+  notifications: AppNotification[];
+  unreadNotifications: number;
+  following: Set<string>;
+  followRequested: Set<string>;
+  /** Quem foi seguido nesta sessão; só confirma a ação nos posts até atualizar a página. */
+  justFollowed: Set<string>;
+  /** Solicitações feitas nesta sessão; seguem a mesma regra visual nos posts. */
+  justFollowRequested: Set<string>;
+  blocked: Set<string>;
+  hiddenFrom: Set<string>;
+  locationSharing: boolean;
+  setLocationSharing: (v: boolean) => void;
+  toast: string | null;
+  showToast: (msg: string) => void;
+  // navegação interna
+  profileUid: string | null;
+  openProfile: (uid: string | null) => void;
+  coletivoId: string | null;
+  openColetivo: (id: string | null) => void;
+  conversationId: string | null;
+  openConversation: (id: string | null) => void;
+  openChatWith: (uid: string) => void;
+  focusVenueId: string | null;
+  goToVenue: (venueId: string) => void;
+  clearFocusVenue: () => void;
+  focusFlyer: Flyer | null;
+  goToFlyer: (flyer: Flyer) => void;
+  clearFocusFlyer: () => void;
+  focusPostId: string | null;
+  goToPost: (postId: string) => void;
+  clearFocusPost: () => void;
+  // overlays
+  notificationsOpen: boolean;
+  setNotificationsOpen: (v: boolean) => void;
+  createKind: CreateKind;
+  setCreateKind: (k: CreateKind) => void;
+  composerDraft: string;
+  setComposerDraft: (text: string) => void;
+  sendTarget: SendTarget | null;
+  setSendTarget: (target: SendTarget | null) => void;
+  // ações
+  loginDemo: (uid: string) => void;
+  registerDemo: (profile: UserProfile) => void;
+  logout: () => void;
+  updateMe: (patch: Partial<UserProfile>) => void;
+  toggleLike: (postId: string) => void;
+  toggleRepost: (postId: string) => void;
+  toggleSave: (postId: string) => void;
+  addComment: (postId: string, text: string) => void;
+  addPost: (post: Post) => void;
+  addFlyer: (flyer: Flyer) => void;
+  addColetivo: (coletivo: Coletivo) => void;
+  toggleJoinColetivo: (id: string) => void;
+  addVenue: (venue: Venue) => void;
+  /** Favorita/desfavorita um local fixo no mini mapa pessoal do perfil. */
+  toggleFavoriteVenue: (venueId: string) => void;
+  sendPostToPerson: (postId: string, uid: string) => void;
+  sendPostToColetivo: (postId: string, coletivoId: string) => void;
+  sendFlyerToPerson: (flyerId: string, uid: string) => void;
+  sendFlyerToColetivo: (flyerId: string, coletivoId: string) => void;
+  playlists: Playlist[];
+  savedPlaylistIds: Set<string>;
+  /** Tune aguardando escolha de playlist (folha "Adicionar à playlist"). */
+  playlistTune: Tune | null;
+  setPlaylistTune: (tune: Tune | null) => void;
+  createPlaylist: (name: string, coverUrl: string | undefined, tune?: Tune) => void;
+  addTuneToPlaylist: (playlistId: string, tune: Tune) => void;
+  removeTuneFromPlaylist: (playlistId: string, tuneId: string) => void;
+  deletePlaylist: (playlistId: string) => void;
+  toggleSavePlaylist: (playlistId: string) => void;
+  publishPlaylistToFeed: (playlistId: string) => void;
+  sendPlaylistToPerson: (playlistId: string, uid: string) => void;
+  sendPlaylistToColetivo: (playlistId: string, coletivoId: string) => void;
+  sendChatMessage: (conversationId: string, text: string) => void;
+  markConversationRead: (id: string) => void;
+  toggleFollow: (uid: string) => void;
+  toggleBlock: (uid: string) => void;
+  toggleHiddenFrom: (uid: string) => void;
+  earnCredits: (amount: number) => void;
+  spendCredits: (amount: number) => boolean;
+  markNotificationsRead: () => void;
+  /** Tunes importadas do celular (aba Minhas); vivem na sessão do demo. */
+  importedTunes: Tune[];
+  addImportedTune: (tune: Tune) => void;
+  savedTunes: Tune[];
+  likedTunes: Tune[];
+  /** Tunes recomendadas ("Para você" do Mixer): postadas no feed por outras pessoas. */
+  recommendedTunes: Tune[];
+  /** Conta 1 visualização do vídeo por sessão (dono assistindo não conta). */
+  registerVideoView: (postId: string) => void;
+  toggleHideLikes: (postId: string) => void;
+  toggleHideViews: (postId: string) => void;
+}
+
+const StoreContext = createContext<AppStore | null>(null);
+
+let idCounter = 1000;
+export function nextId(prefix: string): string {
+  idCounter += 1;
+  return `${prefix}-${idCounter}`;
+}
+
+export function AppProvider({ children }: { children: ReactNode }) {
+  // Reabre onde a pessoa estava: só aba principal e parte do Mixer.
+  // Chat/coletivo aberto e folhas não são restaurados.
+  const [initialNavigation] = useState(loadLastNavigation);
+  const [tab, setTabState] = useState<Tab>(initialNavigation.tab);
+  const [mixerPart, setMixerPart] = useState<MixerPart>(initialNavigation.mixerPart);
+  const [importedTunes, setImportedTunes] = useState<Tune[]>([]);
+  const [theme, setTheme] = useState<Theme>('dark');
+  const [users, setUsers] = useState(demoUsers);
+  const [meUid, setMeUid] = useState<string | null>(DEMO_ME_UID);
+  const [posts, setPosts] = useState(demoPosts);
+  const [flyers, setFlyers] = useState(demoFlyers);
+  const [venues, setVenues] = useState(demoVenues);
+  const [coletivos, setColetivos] = useState(demoColetivos);
+  const [conversations, setConversations] = useState(() =>
+    sortConversationsByLastActivity(demoConversations),
+  );
+  const [notifications, setNotifications] = useState(demoNotifications);
+  const [following, setFollowing] = useState<Set<string>>(new Set(['marina', 'bia', 'luh']));
+  const [followRequested, setFollowRequested] = useState<Set<string>>(new Set());
+  // Estado apenas em memória: ao atualizar a página, volta vazio e quem já era
+  // seguido aparece nos posts só com foto e nome, sem o botão "Seguindo".
+  const [justFollowed, setJustFollowed] = useState<Set<string>>(new Set());
+  const [justFollowRequested, setJustFollowRequested] = useState<Set<string>>(new Set());
+  const [blocked, setBlocked] = useState<Set<string>>(new Set());
+  const [hiddenFrom, setHiddenFrom] = useState<Set<string>>(new Set());
+  const [locationSharing, setLocationSharing] = useState(false);
+  const [toast, setToast] = useState<string | null>(null);
+  const toastTimer = useRef<number | null>(null);
+  const viewedVideoIds = useRef<Set<string>>(new Set());
+
+  const [profileUid, setProfileUid] = useState<string | null>(null);
+  const [coletivoId, setColetivoId] = useState<string | null>(null);
+  const [conversationId, setConversationId] = useState<string | null>(null);
+  const conversationIdRef = useRef<string | null>(null);
+  conversationIdRef.current = conversationId;
+  const [focusVenueId, setFocusVenueId] = useState<string | null>(null);
+  const [focusFlyer, setFocusFlyer] = useState<Flyer | null>(null);
+  const [focusPostId, setFocusPostId] = useState<string | null>(null);
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [createKind, setCreateKind] = useState<CreateKind>(null);
+  const [composerDraft, setComposerDraft] = useState('');
+  const [sendTarget, setSendTarget] = useState<SendTarget | null>(null);
+  const [playlists, setPlaylists] = useState<Playlist[]>(demoPlaylists);
+  const [savedPlaylistIds, setSavedPlaylistIds] = useState<Set<string>>(new Set());
+  const [playlistTune, setPlaylistTune] = useState<Tune | null>(null);
+
+  const me = meUid ? (users[meUid] ?? null) : null;
+
+  useEffect(() => {
+    saveLastTab(tab);
+  }, [tab]);
+
+  useEffect(() => {
+    saveLastMixerPart(mixerPart);
+  }, [mixerPart]);
+
+  const showToast = useCallback((msg: string) => {
+    setToast(msg);
+    if (toastTimer.current) window.clearTimeout(toastTimer.current);
+    toastTimer.current = window.setTimeout(() => setToast(null), 3200);
+  }, []);
+
+  const setTab = useCallback((next: Tab) => {
+    setTabState(next);
+    setProfileUid(null);
+    setColetivoId(null);
+    setConversationId(null);
+    setFocusPostId(null);
+    window.scrollTo({ top: 0 });
+  }, []);
+
+  const toggleTheme = useCallback(() => {
+    setTheme((t) => {
+      const next = t === 'dark' ? 'light' : 'dark';
+      document.documentElement.dataset.theme = next;
+      return next;
+    });
+  }, []);
+
+  const updateMe = useCallback(
+    (patch: Partial<UserProfile>) => {
+      if (!meUid) return;
+      setUsers((prev) => ({ ...prev, [meUid]: { ...prev[meUid], ...patch } }));
+      if (isFirebaseConfigured) {
+        void import('../services/firebase/db').then((m) => m.updateProfile(meUid, patch));
+      }
+    },
+    [meUid],
+  );
+
+  const patchPost = useCallback((postId: string, patch: (p: Post) => Post) => {
+    setPosts((prev) => prev.map((p) => (p.id === postId ? patch(p) : p)));
+  }, []);
+
+  const store = useMemo<AppStore>(
+    () => ({
+      tab,
+      setTab,
+      mixerPart,
+      setMixerPart,
+      openLibrary: () => {
+        setMixerPart('biblioteca');
+        setTab('mixer');
+      },
+      theme,
+      toggleTheme,
+      me,
+      users,
+      posts,
+      flyers,
+      venues,
+      coletivos,
+      conversations,
+      notifications,
+      unreadNotifications: notifications.filter((n) => !n.read).length,
+      following,
+      followRequested,
+      justFollowed,
+      justFollowRequested,
+      blocked,
+      hiddenFrom,
+      locationSharing,
+      setLocationSharing,
+      toast,
+      showToast,
+      profileUid,
+      openProfile: (uid) => {
+        setProfileUid(uid);
+        setColetivoId(null);
+        setConversationId(null);
+        if (uid) window.scrollTo({ top: 0 });
+      },
+      coletivoId,
+      openColetivo: (id) => {
+        setColetivoId(id);
+        setConversationId(null);
+        if (id) window.scrollTo({ top: 0 });
+      },
+      conversationId,
+      openConversation: (id) => {
+        setConversationId(id);
+        if (id) {
+          setConversations((prev) => prev.map((c) => (c.id === id ? { ...c, unread: 0 } : c)));
+        }
+      },
+      openChatWith: (uid) => {
+        const existing = conversations.find((c) => c.otherUid === uid);
+        const id = existing?.id ?? nextId('conv');
+        if (!existing) {
+          setConversations((prev) => [
+            {
+              id,
+              otherUid: uid,
+              unread: 0,
+              updatedAt: Date.now(),
+              updatedLabel: 'agora',
+              messages: [],
+            },
+            ...prev,
+          ]);
+        } else if (existing.unread > 0) {
+          setConversations((prev) => prev.map((c) => (c.id === id ? { ...c, unread: 0 } : c)));
+        }
+        setProfileUid(null);
+        setColetivoId(null);
+        setTabState('coletivos');
+        setConversationId(id);
+        window.scrollTo({ top: 0 });
+      },
+      focusVenueId,
+      goToVenue: (venueId) => {
+        setFocusVenueId(venueId);
+        setTabState('map');
+        setProfileUid(null);
+        setColetivoId(null);
+        setConversationId(null);
+      },
+      clearFocusVenue: () => setFocusVenueId(null),
+      focusFlyer,
+      goToFlyer: (flyer) => {
+        setFocusFlyer(flyer);
+        setTabState('map');
+        setProfileUid(null);
+        setColetivoId(null);
+        setConversationId(null);
+      },
+      clearFocusFlyer: () => setFocusFlyer(null),
+      focusPostId,
+      goToPost: (postId) => {
+        const post = posts.find((p) => p.id === postId);
+        if (!post) return;
+        setProfileUid(null);
+        setConversationId(null);
+        if (post.coletivoId) {
+          setTabState('coletivos');
+          setColetivoId(post.coletivoId);
+        } else {
+          setTabState('home');
+          setColetivoId(null);
+        }
+        setFocusPostId(postId);
+      },
+      clearFocusPost: () => setFocusPostId(null),
+      notificationsOpen,
+      setNotificationsOpen,
+      createKind,
+      setCreateKind,
+      composerDraft,
+      setComposerDraft,
+      sendTarget,
+      setSendTarget,
+
+      loginDemo: (uid) => {
+        setJustFollowed(new Set());
+        setJustFollowRequested(new Set());
+        setMeUid(uid);
+        setTabState('profile');
+        showToast(`Bem-vindo de volta, ${users[uid]?.name.split(' ')[0] ?? ''}!`);
+      },
+      registerDemo: (profile) => {
+        setJustFollowed(new Set());
+        setJustFollowRequested(new Set());
+        setUsers((prev) => ({ ...prev, [profile.uid]: profile }));
+        setMeUid(profile.uid);
+        setTabState('profile');
+        showToast('Conta criada! Configure seu perfil do seu jeito.');
+      },
+      logout: () => {
+        setJustFollowed(new Set());
+        setJustFollowRequested(new Set());
+        setMeUid(null);
+        setTabState('profile');
+        setProfileUid(null);
+        if (isFirebaseConfigured) {
+          void import('../services/firebase/auth').then((m) => m.signOutFirebase());
+        }
+      },
+      updateMe,
+      toggleLike: (postId) =>
+        patchPost(postId, (p) => ({
+          ...p,
+          likedByMe: !p.likedByMe,
+          likeCount: p.likeCount + (p.likedByMe ? -1 : 1),
+        })),
+      toggleRepost: (postId) =>
+        patchPost(postId, (p) => ({
+          ...p,
+          repostedByMe: !p.repostedByMe,
+          repostCount: p.repostCount + (p.repostedByMe ? -1 : 1),
+        })),
+      toggleSave: (postId) => {
+        const target = posts.find((p) => p.id === postId);
+        patchPost(postId, (p) => ({ ...p, savedByMe: !p.savedByMe }));
+        if (target?.playlist) {
+          const playlistId = target.playlist.id;
+          // Garante a playlist na Biblioteca mesmo se veio só como snapshot do post.
+          setPlaylists((prev) =>
+            prev.some((pl) => pl.id === playlistId) ? prev : [target.playlist!, ...prev],
+          );
+          setSavedPlaylistIds((prev) => {
+            const next = new Set(prev);
+            if (target.savedByMe) next.delete(playlistId);
+            else next.add(playlistId);
+            return next;
+          });
+        }
+        showToast(
+          target?.savedByMe
+            ? 'Removido dos salvos'
+            : target?.playlist
+              ? 'Playlist salva na Biblioteca do Mixer'
+              : target?.tune
+                ? 'Tune salva na biblioteca do Mixer e nos Salvos'
+                : 'Post salvo no seu perfil',
+        );
+      },
+      addComment: (postId, text) => {
+        if (!meUid || !text.trim()) return;
+        patchPost(postId, (p) => ({
+          ...p,
+          comments: [...p.comments, { id: nextId('comment'), authorUid: meUid, text: text.trim() }],
+        }));
+      },
+      addPost: (post) => setPosts((prev) => [post, ...prev]),
+      addFlyer: (flyer) => setFlyers((prev) => [flyer, ...prev]),
+      addColetivo: (coletivo) => {
+        // Cada conta só pode criar um coletivo.
+        if (coletivo.ownerUid && coletivos.some((c) => c.ownerUid === coletivo.ownerUid)) {
+          showToast('Você já tem um coletivo');
+          return;
+        }
+        setColetivos((prev) => [coletivo, ...prev]);
+      },
+      toggleJoinColetivo: (id) =>
+        setColetivos((prev) =>
+          prev.map((c) => (c.id === id ? { ...c, joinedByMe: !c.joinedByMe } : c)),
+        ),
+      addVenue: (venue) => setVenues((prev) => [venue, ...prev]),
+      toggleFavoriteVenue: (venueId) => {
+        if (!meUid || !me) {
+          showToast('Entre na sua conta para favoritar locais');
+          return;
+        }
+        const venue = venues.find((v) => v.id === venueId);
+        const current = me.favoriteVenueIds ?? [];
+        const isFavorite = current.includes(venueId);
+        updateMe({
+          favoriteVenueIds: isFavorite
+            ? current.filter((id) => id !== venueId)
+            : [...current, venueId],
+          // O mini mapa vem desativado; favoritar o primeiro local ativa a
+          // opção sozinho para o lugar salvo aparecer no mapa pessoal.
+          ...(!isFavorite && current.length === 0 ? { showFavoriteMap: true } : {}),
+        });
+        showToast(
+          isFavorite
+            ? `${venue?.name ?? 'Local'} saiu dos seus favoritos`
+            : `${venue?.name ?? 'Local'} salvo nos seus favoritos ⭐`,
+        );
+      },
+      sendPostToPerson: (postId, uid) => {
+        if (!meUid) return;
+        const message = {
+          id: nextId('msg'),
+          senderUid: meUid,
+          postId,
+          timeLabel: 'agora',
+        };
+        setConversations((prev) => appendMessageToPerson(prev, uid, message, () => nextId('conv')));
+        showToast(`Post enviado para @${users[uid]?.username ?? ''}`);
+      },
+      sendPostToColetivo: (postId, targetColetivoId) => {
+        const original = posts.find((p) => p.id === postId);
+        if (!original || !meUid) return;
+        setPosts((prev) => [
+          {
+            ...original,
+            id: nextId('post'),
+            authorUid: meUid,
+            coletivoId: targetColetivoId,
+            createdLabel: 'agora',
+            sentToColetivo: true,
+            comments: [],
+            likeCount: 0,
+            likedByMe: false,
+            repostCount: 0,
+            repostedByMe: false,
+          },
+          ...prev,
+        ]);
+        showToast('Post enviado para o coletivo');
+      },
+      sendFlyerToPerson: (flyerId, uid) => {
+        const flyer = flyers.find((f) => f.id === flyerId);
+        if (!meUid || !flyer) return;
+        const message = {
+          id: nextId('msg'),
+          senderUid: meUid,
+          flyer,
+          timeLabel: 'agora',
+        };
+        setConversations((prev) => appendMessageToPerson(prev, uid, message, () => nextId('conv')));
+        showToast(`Flyer enviado para @${users[uid]?.username ?? ''}`);
+      },
+      sendFlyerToColetivo: (flyerId, targetColetivoId) => {
+        const flyer = flyers.find((f) => f.id === flyerId);
+        if (!flyer || !meUid) return;
+        setPosts((prev) => [
+          {
+            id: nextId('post'),
+            authorUid: meUid,
+            kind: 'flyer' as const,
+            text: '',
+            flyer,
+            coletivoId: targetColetivoId,
+            createdLabel: 'agora',
+            likeCount: 0,
+            likedByMe: false,
+            repostCount: 0,
+            repostedByMe: false,
+            savedByMe: false,
+            comments: [],
+            sentToColetivo: true,
+          },
+          ...prev,
+        ]);
+        showToast('Flyer enviado para o coletivo');
+      },
+      playlists,
+      savedPlaylistIds,
+      playlistTune,
+      setPlaylistTune,
+      createPlaylist: (name, coverUrl, tune) => {
+        if (!meUid || !name.trim()) return;
+        const playlist: Playlist = {
+          id: nextId('playlist'),
+          name: name.trim(),
+          ownerUid: meUid,
+          coverUrl,
+          tunes: tune ? [tune] : [],
+        };
+        setPlaylists((prev) => [playlist, ...prev]);
+        showToast(
+          tune
+            ? `Playlist “${playlist.name}” criada com “${tune.title}”`
+            : `Playlist “${playlist.name}” criada`,
+        );
+      },
+      addTuneToPlaylist: (playlistId, tune) => {
+        const target = playlists.find((pl) => pl.id === playlistId);
+        if (!target) return;
+        if (target.tunes.some((t) => t.id === tune.id)) {
+          showToast(`“${tune.title}” já está em “${target.name}”`);
+          return;
+        }
+        setPlaylists((prev) =>
+          prev.map((pl) => (pl.id === playlistId ? { ...pl, tunes: [...pl.tunes, tune] } : pl)),
+        );
+        showToast(`“${tune.title}” adicionada a “${target.name}”`);
+      },
+      removeTuneFromPlaylist: (playlistId, tuneId) =>
+        setPlaylists((prev) =>
+          prev.map((pl) =>
+            pl.id === playlistId ? { ...pl, tunes: pl.tunes.filter((t) => t.id !== tuneId) } : pl,
+          ),
+        ),
+      deletePlaylist: (playlistId) => {
+        setPlaylists((prev) => prev.filter((pl) => pl.id !== playlistId));
+        setSavedPlaylistIds((prev) => {
+          const next = new Set(prev);
+          next.delete(playlistId);
+          return next;
+        });
+        showToast('Playlist excluída');
+      },
+      toggleSavePlaylist: (playlistId) => {
+        const wasSaved = savedPlaylistIds.has(playlistId);
+        setSavedPlaylistIds((prev) => {
+          const next = new Set(prev);
+          if (next.has(playlistId)) next.delete(playlistId);
+          else next.add(playlistId);
+          return next;
+        });
+        setPosts((prev) =>
+          prev.map((p) => (p.playlist?.id === playlistId ? { ...p, savedByMe: !wasSaved } : p)),
+        );
+        showToast(wasSaved ? 'Playlist removida da Biblioteca' : 'Playlist salva na Biblioteca');
+      },
+      publishPlaylistToFeed: (playlistId) => {
+        const playlist = playlists.find((pl) => pl.id === playlistId);
+        if (!playlist || !meUid) return;
+        setPosts((prev) => [
+          {
+            id: nextId('post'),
+            authorUid: meUid,
+            kind: 'playlist' as const,
+            text: '',
+            playlist,
+            createdLabel: 'agora',
+            likeCount: 0,
+            likedByMe: false,
+            repostCount: 0,
+            repostedByMe: false,
+            savedByMe: false,
+            comments: [],
+          },
+          ...prev,
+        ]);
+        showToast(`Playlist “${playlist.name}” publicada no feed`);
+      },
+      sendPlaylistToPerson: (playlistId, uid) => {
+        const playlist = playlists.find((pl) => pl.id === playlistId);
+        if (!meUid || !playlist) return;
+        const message = {
+          id: nextId('msg'),
+          senderUid: meUid,
+          playlist,
+          timeLabel: 'agora',
+        };
+        setConversations((prev) => appendMessageToPerson(prev, uid, message, () => nextId('conv')));
+        showToast(`Playlist enviada para @${users[uid]?.username ?? ''}`);
+      },
+      sendPlaylistToColetivo: (playlistId, targetColetivoId) => {
+        const playlist = playlists.find((pl) => pl.id === playlistId);
+        if (!playlist || !meUid) return;
+        setPosts((prev) => [
+          {
+            id: nextId('post'),
+            authorUid: meUid,
+            kind: 'playlist' as const,
+            text: '',
+            playlist,
+            coletivoId: targetColetivoId,
+            createdLabel: 'agora',
+            likeCount: 0,
+            likedByMe: false,
+            repostCount: 0,
+            repostedByMe: false,
+            savedByMe: false,
+            comments: [],
+            sentToColetivo: true,
+          },
+          ...prev,
+        ]);
+        showToast('Playlist enviada para o coletivo');
+      },
+      sendChatMessage: (convId, text) => {
+        if (!meUid || !text.trim()) return;
+        setConversations((prev) =>
+          appendMessageToConversation(prev, convId, {
+            id: nextId('msg'),
+            senderUid: meUid,
+            text: text.trim(),
+            timeLabel: 'agora',
+          }),
+        );
+        // Resposta simulada do modo demo.
+        window.setTimeout(() => {
+          setConversations((prev) => {
+            const target = prev.find((c) => c.id === convId);
+            if (!target) return prev;
+            return appendMessageToConversation(
+              prev,
+              convId,
+              {
+                id: nextId('msg'),
+                senderUid: target.otherUid,
+                text: 'Fechado! Te vejo no baile 🔊',
+                timeLabel: 'agora',
+              },
+              Date.now(),
+              conversationIdRef.current === convId ? 0 : 1,
+            );
+          });
+        }, 1400);
+      },
+      markConversationRead: (id) =>
+        setConversations((prev) => prev.map((c) => (c.id === id ? { ...c, unread: 0 } : c))),
+      toggleFollow: (uid) => {
+        const target = users[uid];
+        if (target?.isPrivate && !following.has(uid)) {
+          const cancelling = followRequested.has(uid);
+          setFollowRequested((prev) => {
+            const next = new Set(prev);
+            if (cancelling) next.delete(uid);
+            else next.add(uid);
+            return next;
+          });
+          setJustFollowRequested((prev) => {
+            const next = new Set(prev);
+            if (cancelling) next.delete(uid);
+            else next.add(uid);
+            return next;
+          });
+          return;
+        }
+        const unfollowing = following.has(uid);
+        setFollowing((prev) => {
+          const next = new Set(prev);
+          if (unfollowing) next.delete(uid);
+          else next.add(uid);
+          return next;
+        });
+        setJustFollowed((prev) => {
+          const next = new Set(prev);
+          if (unfollowing) next.delete(uid);
+          else next.add(uid);
+          return next;
+        });
+      },
+      toggleBlock: (uid) =>
+        setBlocked((prev) => {
+          const next = new Set(prev);
+          if (next.has(uid)) next.delete(uid);
+          else next.add(uid);
+          return next;
+        }),
+      toggleHiddenFrom: (uid) =>
+        setHiddenFrom((prev) => {
+          const next = new Set(prev);
+          if (next.has(uid)) next.delete(uid);
+          else next.add(uid);
+          return next;
+        }),
+      earnCredits: (amount) => {
+        if (!meUid) return;
+        setUsers((prev) => ({
+          ...prev,
+          [meUid]: { ...prev[meUid], credits: prev[meUid].credits + amount },
+        }));
+      },
+      spendCredits: (amount) => {
+        if (!me || me.credits < amount) return false;
+        updateMe({ credits: me.credits - amount });
+        return true;
+      },
+      markNotificationsRead: () =>
+        setNotifications((prev) => prev.map((n) => ({ ...n, read: true }))),
+      importedTunes,
+      addImportedTune: (tune) => setImportedTunes((prev) => [tune, ...prev]),
+      savedTunes: posts.filter((p) => p.tune && p.savedByMe).map((p) => p.tune!),
+      likedTunes: posts.filter((p) => p.tune && p.likedByMe).map((p) => p.tune!),
+      // "Para você": tunes que outras pessoas postaram no feed, por engajamento
+      // (curtidas + reposts + comentários), sem as próprias nem as já salvas.
+      recommendedTunes: [
+        ...new Map(
+          posts
+            .filter((p) => p.tune && p.authorUid !== meUid && !p.savedByMe)
+            .sort(
+              (a, b) =>
+                b.likeCount +
+                b.repostCount * 2 +
+                b.comments.length * 3 -
+                (a.likeCount + a.repostCount * 2 + a.comments.length * 3),
+            )
+            .map((p) => [p.tune!.id, p.tune!] as const),
+        ).values(),
+      ],
+      registerVideoView: (postId) => {
+        const target = posts.find((p) => p.id === postId);
+        if (!target || target.kind !== 'video') return;
+        if (meUid && target.authorUid === meUid) return; // dono não infla as próprias views
+        if (viewedVideoIds.current.has(postId)) return; // 1x por sessão
+        viewedVideoIds.current.add(postId);
+        patchPost(postId, (p) => ({ ...p, viewCount: (p.viewCount ?? 0) + 1 }));
+      },
+      toggleHideLikes: (postId) => patchPost(postId, (p) => ({ ...p, hideLikes: !p.hideLikes })),
+      toggleHideViews: (postId) => patchPost(postId, (p) => ({ ...p, hideViews: !p.hideViews })),
+    }),
+    [
+      tab,
+      setTab,
+      mixerPart,
+      importedTunes,
+      theme,
+      toggleTheme,
+      me,
+      users,
+      posts,
+      flyers,
+      venues,
+      coletivos,
+      conversations,
+      notifications,
+      following,
+      followRequested,
+      justFollowed,
+      justFollowRequested,
+      blocked,
+      hiddenFrom,
+      locationSharing,
+      toast,
+      showToast,
+      profileUid,
+      coletivoId,
+      conversationId,
+      focusVenueId,
+      focusFlyer,
+      focusPostId,
+      notificationsOpen,
+      createKind,
+      composerDraft,
+      sendTarget,
+      playlists,
+      savedPlaylistIds,
+      playlistTune,
+      meUid,
+      updateMe,
+      patchPost,
+    ],
+  );
+
+  return <StoreContext.Provider value={store}>{children}</StoreContext.Provider>;
+}
+
+export function useApp(): AppStore {
+  const store = useContext(StoreContext);
+  if (!store) throw new Error('useApp precisa estar dentro de <AppProvider>');
+  return store;
+}
