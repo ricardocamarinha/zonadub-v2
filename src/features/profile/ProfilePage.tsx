@@ -32,6 +32,7 @@ import { SynthTunePlayer, claimAudioFocus, registerAudioFocus } from '../../lib/
 import { demoStats } from '../../data/demo';
 import { isFirebaseConfigured } from '../../services/firebase/env';
 import { formatCount } from '../../lib/format';
+import { readAsDataUrl, uploadOrDataUrl } from '../../lib/upload';
 import type { UserProfile } from '../../types';
 
 type ProfileView = 'main' | 'edit' | 'privacy' | 'stats' | 'followers' | 'following' | 'settings';
@@ -107,8 +108,13 @@ function LoggedOut() {
               username: username.trim().replace(/^@/, '').toLowerCase(),
             };
             if (isFirebaseConfigured) {
-              const { registerProfile } = await import('../../services/firebase/db');
-              await registerProfile(profile);
+              try {
+                const { registerProfile } = await import('../../services/firebase/db');
+                await registerProfile(profile);
+              } catch {
+                showToast('Esse @ já está em uso ou a conexão falhou. Tenta outro.');
+                return;
+              }
             }
             registerDemo(profile);
           }}
@@ -192,10 +198,46 @@ function LoggedOut() {
 }
 
 function StatsView({ user, onBack }: { user: UserProfile; onBack: () => void }) {
+  const { posts } = useApp();
   const [period, setPeriod] = useState<7 | 30>(7);
-  const stats = demoStats[user.accountType];
+  const [real, setReal] = useState<{
+    visits7: number;
+    visits30: number;
+    dailyVisits: number[];
+    mapViews: number;
+    directionsClicks: number;
+    flyerViews: number;
+  } | null>(null);
+  useEffect(() => {
+    if (!isFirebaseConfigured) return;
+    let cancelled = false;
+    void import('../../services/firebase/backend')
+      .then((m) => m.fetchRealStats(user.uid))
+      .then((r) => {
+        if (!cancelled) setReal(r);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [user.uid]);
+  const mine = posts.filter((p) => p.authorUid === user.uid);
+  const stats = isFirebaseConfigured
+    ? {
+        visits7: real?.visits7 ?? 0,
+        visits30: real?.visits30 ?? 0,
+        dailyVisits: real?.dailyVisits ?? [0, 0, 0, 0, 0, 0, 0],
+        newFollowers: user.followers,
+        likes: mine.reduce((sum, p) => sum + p.likeCount, 0),
+        comments: mine.reduce((sum, p) => sum + p.comments.length, 0),
+        postViews: mine.reduce((sum, p) => sum + (p.viewCount ?? 0), 0),
+        mapViews: real?.mapViews ?? 0,
+        directionsClicks: real?.directionsClicks ?? 0,
+        flyerViews: real?.flyerViews ?? 0,
+      }
+    : demoStats[user.accountType];
   const visits = period === 7 ? stats.visits7 : stats.visits30;
-  const max = Math.max(...stats.dailyVisits);
+  const max = Math.max(1, ...stats.dailyVisits);
   return (
     <div className="page">
       <button type="button" className="back-btn" onClick={onBack}>
@@ -302,6 +344,9 @@ export function ProfilePage({ viewingUid }: { viewingUid?: string }) {
   const [confirmBlock, setConfirmBlock] = useState(false);
   // Música fixada: arquivo enviado nesta sessão e estado do player da pílula.
   const [pinnedFile, setPinnedFile] = useState<UploadedFileInfo | null>(null);
+  // Prévia local de foto/capa enquanto o upload pro Storage não termina:
+  // data URL nunca vai pro updateMe (que persiste no Firestore).
+  const [mediaPreview, setMediaPreview] = useState<{ photoUrl?: string; bannerUrl?: string }>({});
   const [pinnedPlaying, setPinnedPlaying] = useState(false);
   const pinnedAudioRef = useRef<HTMLAudioElement | null>(null);
   const pinnedSynthRef = useRef<SynthTunePlayer | null>(null);
@@ -345,14 +390,34 @@ export function ProfilePage({ viewingUid }: { viewingUid?: string }) {
     return () => window.clearInterval(id);
   }, [pinnedPlaying]);
 
-  // Troca foto/capa na hora, com prévia imediata (upload real vai pro Storage depois).
-  const readImage = (file: File | undefined, apply: (dataUrl: string) => void) => {
+  // Troca foto/capa com prévia imediata. Com Firebase, a prévia é só local
+  // e o valor salvo é a URL do Storage; no demo, salva a data URL como antes.
+  const readImage = (
+    file: File | undefined,
+    field: 'photoUrl' | 'bannerUrl',
+    successMessage: string,
+  ) => {
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') apply(reader.result);
-    };
-    reader.readAsDataURL(file);
+    if (!isFirebaseConfigured || !me) {
+      void readAsDataUrl(file).then((url) => {
+        updateMe({ [field]: url });
+        showToast(successMessage);
+      });
+      return;
+    }
+    void (async () => {
+      try {
+        const previewUrl = await readAsDataUrl(file);
+        setMediaPreview((prev) => ({ ...prev, [field]: previewUrl }));
+        const url = await uploadOrDataUrl(me.uid, 'profile', file, true);
+        updateMe({ [field]: url });
+        showToast(successMessage);
+      } catch {
+        showToast('Não consegui enviar a imagem. Tenta de novo.');
+      } finally {
+        setMediaPreview((prev) => ({ ...prev, [field]: undefined }));
+      }
+    })();
   };
 
   const user = viewingUid ? users[viewingUid] : me;
@@ -508,9 +573,10 @@ export function ProfilePage({ viewingUid }: { viewingUid?: string }) {
             <div
               className="edit-banner-preview"
               style={{
-                backgroundImage: user.bannerUrl
-                  ? `url(${user.bannerUrl})`
-                  : `linear-gradient(140deg, hsl(${user.bannerHue} 60% 34%), hsl(${(user.bannerHue + 80) % 360} 65% 18%))`,
+                backgroundImage:
+                  mediaPreview.bannerUrl || user.bannerUrl
+                    ? `url(${mediaPreview.bannerUrl ?? user.bannerUrl})`
+                    : `linear-gradient(140deg, hsl(${user.bannerHue} 60% 34%), hsl(${(user.bannerHue + 80) % 360} 65% 18%))`,
               }}
             />
             <div className="edit-media-actions">
@@ -520,12 +586,7 @@ export function ProfilePage({ viewingUid }: { viewingUid?: string }) {
                   type="file"
                   accept="image/*"
                   hidden
-                  onChange={(e) =>
-                    readImage(e.target.files?.[0], (url) => {
-                      updateMe({ bannerUrl: url });
-                      showToast('Capa atualizada!');
-                    })
-                  }
+                  onChange={(e) => readImage(e.target.files?.[0], 'bannerUrl', 'Capa atualizada!')}
                 />
               </label>
               {user.bannerUrl && (
@@ -555,19 +616,19 @@ export function ProfilePage({ viewingUid }: { viewingUid?: string }) {
           <div className="edit-media">
             <span className="edit-media-label">Foto de perfil</span>
             <div className="edit-media-actions">
-              <Avatar name={user.name} hue={user.bannerHue} photoUrl={user.photoUrl} size={52} />
+              <Avatar
+                name={user.name}
+                hue={user.bannerHue}
+                photoUrl={mediaPreview.photoUrl ?? user.photoUrl}
+                size={52}
+              />
               <label className="btn btn--ghost btn--small edit-file-btn">
                 <CameraIcon size={16} /> Enviar foto
                 <input
                   type="file"
                   accept="image/*"
                   hidden
-                  onChange={(e) =>
-                    readImage(e.target.files?.[0], (url) => {
-                      updateMe({ photoUrl: url });
-                      showToast('Foto atualizada!');
-                    })
-                  }
+                  onChange={(e) => readImage(e.target.files?.[0], 'photoUrl', 'Foto atualizada!')}
                 />
               </label>
               {user.photoUrl && (
@@ -631,18 +692,25 @@ export function ProfilePage({ viewingUid }: { viewingUid?: string }) {
               }
               onFile={async (file) => {
                 setPinnedFile({ name: file.name, size: file.size, type: file.type });
-                const storage = await import('../../services/firebase/storage');
-                const audioUrl = await storage.uploadUserFile(user.uid, 'tunes', file);
-                updateMe({
-                  pinnedMusic: {
-                    title: file.name.replace(/\.\w+$/, ''),
-                    artist: user.pinnedMusic?.artist ?? '',
-                    audioUrl,
-                    fileName: file.name,
-                    fileSize: file.size,
-                  },
-                });
-                showToast('Música fixada atualizada!');
+                try {
+                  // Com Firebase sobe pro Storage e salva a URL; no demo,
+                  // uploadUserFile devolve URL local, como antes.
+                  const storage = await import('../../services/firebase/storage');
+                  const audioUrl = await storage.uploadUserFile(user.uid, 'tunes', file);
+                  updateMe({
+                    pinnedMusic: {
+                      title: file.name.replace(/\.\w+$/, ''),
+                      artist: user.pinnedMusic?.artist ?? '',
+                      audioUrl,
+                      fileName: file.name,
+                      fileSize: file.size,
+                    },
+                  });
+                  showToast('Música fixada atualizada!');
+                } catch {
+                  setPinnedFile(null);
+                  showToast('Não consegui enviar a música. Tenta de novo.');
+                }
               }}
               onRemove={() => {
                 setPinnedFile(null);
