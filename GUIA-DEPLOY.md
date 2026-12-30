@@ -18,7 +18,8 @@ Este guia coloca o ZonaDub no ar em duas etapas:
 > - **Com Firebase (Etapa 2):** tudo real e compartilhado — login Google,
 >   registro com @ único, posts/tunes/flyers, coletivos (1 por conta),
 >   conversas, playlists, locais favoritos, notificações, créditos do
->   anúncio (ainda simulado, saldo salvo) e uploads no Storage.
+>   anúncio (ainda simulado, saldo salvo) e uploads de mídia no Cloudinary
+>   (gratuito — o Firebase Storage passou a exigir o plano Blaze).
 > - **Obrigatório publicar regras + índices** (passo 2.7): sem isso o app
 >   real não lê nem grava. Sem as variáveis do Firebase, continua demo.
 
@@ -132,13 +133,27 @@ salões).
 3. Modo: **Produção** (as regras de segurança do projeto entram no passo
    2.7 — não deixe em modo teste).
 
-### 2.4 Ativar o Storage (arquivos)
+### 2.4 Criar a conta do Cloudinary (arquivos de mídia)
 
-1. **Criação → Storage** → **Vamos começar**.
-2. Aceite o local padrão (mesma região do Firestore) e conclua.
-   Se o console pedir para mudar o plano para ativar o Storage, confira as
-   condições na tela antes de confirmar — não vou inventar preço aqui;
-   o que vale é o que o console mostrar para a sua conta.
+O Firebase Storage passou a exigir o plano Blaze (com cartão), então foto,
+vídeo e tune sobem pro **Cloudinary**, que tem plano gratuito sem cartão.
+O resto (login, banco, regras) continua no Firebase.
+
+1. Abra <https://cloudinary.com> → **Sign up** e crie a conta gratuita
+   (pode ser com a mesma conta Google).
+2. No **Dashboard**, copie o **Cloud name** (aparece no topo).
+3. Vá em **Settings (engrenagem) → Upload → Upload presets** →
+   **Add upload preset**.
+4. Em **Signing mode**, escolha **Unsigned** — é isso que permite o app
+   enviar direto do celular, sem chave secreta. Dê um nome ao preset
+   (ex.: `zonadub`) e **Save**.
+5. Guarde os dois valores: **Cloud name** e **nome do preset**. Eles entram
+   na Vercel no passo 2.6 como `VITE_CLOUDINARY_CLOUD_NAME` e
+   `VITE_CLOUDINARY_UPLOAD_PRESET`.
+
+> Sem essas duas variáveis, o app tenta o Firebase Storage (fallback) —
+> que sem o Blaze recusa o upload. Com elas, a mídia vai pro Cloudinary e
+> a URL pública fica salva no Firestore, igual antes.
 
 ### 2.5 Registrar o app Web e copiar a config
 
@@ -166,9 +181,11 @@ salões).
 ### 2.6 Cadastrar as variáveis na Vercel e redeployar
 
 1. Na Vercel, abra o projeto → **Settings → Environment Variables**.
-2. Cadastre as **6 variáveis** da tabela acima, uma por uma, com os valores
-   copiados do console. Ambiente: marque **Production** (e Preview/Development
-   se quiser o mesmo comportamento nos testes).
+2. Cadastre as **6 variáveis** da tabela acima **mais as 2 do Cloudinary**
+   do passo 2.4 (`VITE_CLOUDINARY_CLOUD_NAME` e
+   `VITE_CLOUDINARY_UPLOAD_PRESET`), uma por uma. Ambiente: marque
+   **Production** (e Preview/Development se quiser o mesmo comportamento
+   nos testes).
 3. Vá em **Deployments**, abra o menu **⋯** do último deploy →
    **Redeploy** (variável nova só entra em deploy novo).
 4. Espere terminar. A partir daqui o login deixa de ser simulado.
@@ -189,15 +206,14 @@ salões).
    próprio.
 
 **Regras de segurança e índices** — arquivos já estão na raiz do projeto:
-`firestore.rules`, `storage.rules` e `firestore.indexes.json`. Dois
-caminhos:
+`firestore.rules` e `firestore.indexes.json` (o `storage.rules` só entra
+se um dia o Firebase Storage for ativado no Blaze). Dois caminhos:
 
 **Caminho A — colando no console (dá para fazer pelo celular):**
 
 1. **Firestore Database → Regras**: apague o conteúdo, cole todo o conteúdo
    de `firestore.rules` (abra o arquivo no GitHub e copie) → **Publicar**.
-2. **Storage → Regras**: mesmo processo com `storage.rules` → **Publicar**.
-3. **Índices:** o console não aceita colar o `firestore.indexes.json`
+2. **Índices:** o console não aceita colar o `firestore.indexes.json`
    inteiro. Em **Firestore Database → Índices → Índices compostos → Criar
    índice**, crie os índices compostos do arquivo (coleção → campos na ordem):
    - `conversations`: `participantUids` contém (array-contains),
@@ -222,7 +238,7 @@ caminhos:
 npm i -g firebase-tools
 firebase login
 firebase use --add        # escolha o projeto zonadub
-firebase deploy --only firestore:rules,firestore:indexes,storage
+firebase deploy --only firestore:rules,firestore:indexes
 ```
 
 Isso publica regras + índices de uma vez usando os arquivos do projeto.
@@ -281,7 +297,7 @@ Com isso eu confiro se está tudo certo e te ajudo no primeiro teste real.
 - [ ] Sair e entrar de novo com a mesma conta Google entra direto, sem
       pedir @ outra vez
 - [ ] Trocar foto/capa do perfil e recarregar: continua lá
-- [ ] Postar foto/tune: o arquivo sobe (aparece em Storage no console)
+- [ ] Postar foto/tune: o arquivo sobe (aparece na Media Library do Cloudinary)
 - [ ] Nenhum erro de "domínio não autorizado" no login
 - [ ] Outra pessoa cria conta, posta uma tune e ela aparece no seu feed
 - [ ] Criar coletivo (só 1 por conta), outra pessoa entra e posta nele
