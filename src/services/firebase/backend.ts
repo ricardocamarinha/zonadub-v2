@@ -36,8 +36,8 @@ import type {
 } from '../../types';
 
 /**
- * Backend real (Firestore em tempo real) — usado só com Firebase configurado.
- * Sem .env o app roda em modo demo e este módulo nem é baixado (import dinâmico).
+ * Backend real (Firestore em tempo real). Sem Firebase configurado o app
+ * mostra tela de indisponível e este módulo nem é baixado (import dinâmico).
  *
  * Modelo (regras em firestore.rules):
  * - users/{uid} perfil + subcoleções following/followers/followRequests/likes/
@@ -56,6 +56,8 @@ export interface CustomSiren {
 }
 
 export interface BackendState {
+  /** True após o primeiro snapshot de users: o perfil da sessão já é conhecido. */
+  usersLoaded: boolean;
   users: Record<string, UserProfile>;
   posts: Post[];
   flyers: Flyer[];
@@ -126,6 +128,7 @@ export function subscribeBackend(
   const fail = () => onError('Sem conexão com o servidor. Confira sua internet.');
 
   const state: BackendState = {
+    usersLoaded: false,
     users: {},
     posts: [],
     flyers: [],
@@ -161,19 +164,21 @@ export function subscribeBackend(
   const messageUnsubs = new Map<string, Unsubscribe>();
 
   const emit = () => {
-    state.posts = rawPosts.map((p) => ({
-      ...p,
-      comments: commentsByPost.get(p.id) ?? [],
-      likedByMe: myLikes.has(p.id),
-      repostedByMe: myReposts.has(p.id),
-      savedByMe: mySaves.has(p.id),
-    })).filter((p) => {
-      // Perfil privado: post do feed só para quem segue (regras não filtram
-      // leitura pública sem custo; a privacidade é aplicada aqui no cliente).
-      const author = state.users[p.authorUid];
-      if (!author?.isPrivate || p.coletivoId) return true;
-      return p.authorUid === meUid || state.following.has(p.authorUid);
-    });
+    state.posts = rawPosts
+      .map((p) => ({
+        ...p,
+        comments: commentsByPost.get(p.id) ?? [],
+        likedByMe: myLikes.has(p.id),
+        repostedByMe: myReposts.has(p.id),
+        savedByMe: mySaves.has(p.id),
+      }))
+      .filter((p) => {
+        // Perfil privado: post do feed só para quem segue (regras não filtram
+        // leitura pública sem custo; a privacidade é aplicada aqui no cliente).
+        const author = state.users[p.authorUid];
+        if (!author?.isPrivate || p.coletivoId) return true;
+        return p.authorUid === meUid || state.following.has(p.authorUid);
+      });
     state.coletivos = rawColetivos.map((c) => ({
       ...c,
       onlineUids: c.memberUids.filter((uid) => onlineUids.has(uid)),
@@ -214,25 +219,23 @@ export function subscribeBackend(
   };
 
   watch(collection(firestore, 'users'), (snap) => {
+    state.usersLoaded = true;
     state.users = Object.fromEntries(
       snap.docs.map((d) => [d.id, { uid: d.id, ...(d.data() as Omit<UserProfile, 'uid'>) }]),
     );
   });
-  watch(
-    query(collection(firestore, 'posts'), orderBy('createdAt', 'desc'), limit(200)),
-    (snap) => {
-      rawPosts = snap.docs.map((d) => {
-        const data = d.data();
-        const createdMs = millis(data);
-        return {
-          ...(data as Omit<Post, 'id' | 'comments' | 'likedByMe' | 'repostedByMe' | 'savedByMe'>),
-          id: d.id,
-          createdMs,
-          createdLabel: timeLabelFromMillis(createdMs),
-        };
-      });
-    },
-  );
+  watch(query(collection(firestore, 'posts'), orderBy('createdAt', 'desc'), limit(200)), (snap) => {
+    rawPosts = snap.docs.map((d) => {
+      const data = d.data();
+      const createdMs = millis(data);
+      return {
+        ...(data as Omit<Post, 'id' | 'comments' | 'likedByMe' | 'repostedByMe' | 'savedByMe'>),
+        id: d.id,
+        createdMs,
+        createdLabel: timeLabelFromMillis(createdMs),
+      };
+    });
+  });
   watch(query(collectionGroup(firestore, 'comments'), orderBy('createdAt', 'asc')), (snap) => {
     commentsByPost = new Map();
     for (const d of snap.docs) {
@@ -243,22 +246,22 @@ export function subscribeBackend(
       commentsByPost.set(postId, list);
     }
   });
-  watch(query(collection(firestore, 'flyers'), orderBy('createdAt', 'desc'), limit(100)), (snap) => {
-    state.flyers = snap.docs.map((d) => ({ ...(d.data() as Omit<Flyer, 'id'>), id: d.id }));
-  });
+  watch(
+    query(collection(firestore, 'flyers'), orderBy('createdAt', 'desc'), limit(100)),
+    (snap) => {
+      state.flyers = snap.docs.map((d) => ({ ...(d.data() as Omit<Flyer, 'id'>), id: d.id }));
+    },
+  );
   watch(collection(firestore, 'venues'), (snap) => {
     state.venues = snap.docs.map((d) => ({ ...(d.data() as Omit<Venue, 'id'>), id: d.id }));
   });
-  watch(
-    query(collection(firestore, 'coletivos'), orderBy('createdAt', 'desc')),
-    (snap) => {
-      rawColetivos = snap.docs.map((d) => ({
-        ...(d.data() as Omit<Coletivo, 'id' | 'onlineUids' | 'joinedByMe'>),
-        id: d.id,
-        memberUids: (d.data().memberUids as string[]) ?? [],
-      }));
-    },
-  );
+  watch(query(collection(firestore, 'coletivos'), orderBy('createdAt', 'desc')), (snap) => {
+    rawColetivos = snap.docs.map((d) => ({
+      ...(d.data() as Omit<Coletivo, 'id' | 'onlineUids' | 'joinedByMe'>),
+      id: d.id,
+      memberUids: (d.data().memberUids as string[]) ?? [],
+    }));
+  });
   watch(collection(firestore, 'playlists'), (snap) => {
     state.playlists = snap.docs.map((d) => ({ ...(d.data() as Omit<Playlist, 'id'>), id: d.id }));
   });
@@ -287,19 +290,16 @@ export function subscribeBackend(
         state.followRequested = new Set(snap.docs.map((d) => d.data().targetUid as string));
       },
     );
-    watch(
-      query(mine('notifications'), orderBy('createdAt', 'desc'), limit(100)),
-      (snap) => {
-        state.notifications = snap.docs.map((d) => {
-          const data = d.data();
-          return {
-            ...(data as Omit<AppNotification, 'id' | 'timeLabel'>),
-            id: d.id,
-            timeLabel: timeLabelFromMillis(millis(data)),
-          };
-        });
-      },
-    );
+    watch(query(mine('notifications'), orderBy('createdAt', 'desc'), limit(100)), (snap) => {
+      state.notifications = snap.docs.map((d) => {
+        const data = d.data();
+        return {
+          ...(data as Omit<AppNotification, 'id' | 'timeLabel'>),
+          id: d.id,
+          timeLabel: timeLabelFromMillis(millis(data)),
+        };
+      });
+    });
     watch(query(mine('importedTunes'), orderBy('createdAt', 'desc')), (snap) => {
       state.importedTunes = snap.docs.map((d) => ({ ...(d.data() as Omit<Tune, 'id'>), id: d.id }));
     });
@@ -722,7 +722,7 @@ export async function markConversationReadDoc(meUid: string, convId: string): Pr
   );
 }
 
-/* ---------------- créditos (anúncio simulado nesta fase) ---------------- */
+/* ---------------- créditos (anúncio premiado) ---------------- */
 
 /** Delta fixo de +/-10 validado nas regras; saldo nunca fica negativo. */
 export async function adjustCredits(uid: string, delta: 10 | -10): Promise<boolean> {

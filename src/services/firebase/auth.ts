@@ -22,7 +22,7 @@ export interface GoogleAccount {
  */
 export async function signInWithGoogle(): Promise<GoogleAccount> {
   if (!isFirebaseConfigured || !auth) {
-    throw new Error('Firebase não configurado: use o login simulado do modo demo.');
+    throw new Error('Serviço indisponível no momento.');
   }
   const provider = new GoogleAuthProvider();
   const result = await signInWithPopup(auth, provider);
@@ -39,7 +39,18 @@ export async function signOutFirebase(): Promise<void> {
   if (auth) await signOut(auth);
 }
 
-export function watchAuth(callback: (user: User | null) => void): () => void {
-  if (!auth) return () => undefined;
-  return onAuthStateChanged(auth, callback);
+/**
+ * Observa a sessão. O primeiro callback só dispara depois que o Firebase
+ * Auth restaura o login salvo no aparelho — é esse sinal que libera a tela
+ * (antes dele, o app mostra só o carregamento neutro).
+ */
+export function watchAuth(
+  callback: (user: User | null) => void,
+  onError?: (error: Error) => void,
+): () => void {
+  if (!auth) {
+    onError?.(new Error('Serviço indisponível no momento.'));
+    return () => undefined;
+  }
+  return onAuthStateChanged(auth, callback, onError);
 }

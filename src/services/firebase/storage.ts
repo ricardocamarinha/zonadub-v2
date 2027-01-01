@@ -14,8 +14,7 @@ export async function uploadUserFile(
   onProgress?: (percent: number) => void,
 ): Promise<string> {
   if (!storage) {
-    // Modo demo: usa URL local do arquivo (some ao recarregar).
-    return URL.createObjectURL(file);
+    throw new Error('Serviço indisponível no momento.');
   }
   const path = `users/${uid}/${folder}/${Date.now()}-${file.name}`;
   const task = uploadBytesResumable(ref(storage, path), file);

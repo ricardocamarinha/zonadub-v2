@@ -1,13 +1,18 @@
 import { initializeApp, type FirebaseApp } from 'firebase/app';
-import { connectAuthEmulator, getAuth, type Auth } from 'firebase/auth';
+import {
+  browserLocalPersistence,
+  connectAuthEmulator,
+  getAuth,
+  setPersistence,
+  type Auth,
+} from 'firebase/auth';
 import { connectFirestoreEmulator, getFirestore, type Firestore } from 'firebase/firestore';
 import { connectStorageEmulator, getStorage, type FirebaseStorage } from 'firebase/storage';
 
 /**
- * Inicialização condicional do Firebase.
+ * Inicialização do Firebase real.
  * Sem as variáveis VITE_FIREBASE_* no .env, `isFirebaseConfigured` é false
- * e o app roda em MODO DEMO (dados locais + login Google simulado).
- * Com o .env preenchido, usa o Firebase real do Ricardo.
+ * e o app mostra só a tela neutra de indisponível (sem dados de exemplo).
  */
 import { isFirebaseConfigured } from './env';
 
@@ -30,6 +35,9 @@ if (isFirebaseConfigured) {
     appId: env.VITE_FIREBASE_APP_ID,
   });
   auth = getAuth(app);
+  // Sessão persistida no aparelho: recarregar/voltar mantém o login.
+  // (Já é o padrão web; explícito para não depender do padrão do SDK.)
+  void setPersistence(auth, browserLocalPersistence).catch(() => undefined);
   db = getFirestore(app);
   storage = getStorage(app);
   // Teste local com emuladores: VITE_FIREBASE_EMULATOR=1 (nunca em produção).
