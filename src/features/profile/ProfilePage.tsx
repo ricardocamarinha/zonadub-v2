@@ -11,7 +11,6 @@ import {
   EyeOffIcon,
   GearIcon,
   GoogleIcon,
-  ImageIcon,
   LockIcon,
   LogoutIcon,
   MoonIcon,
@@ -25,15 +24,16 @@ import {
   XIcon,
 } from '../../components/icons';
 import { CreateBar } from '../../components/CreateBar';
+import { PhotoCameraButton, PhotoEditorSheet } from '../../components/PhotoEditor';
 import { PostCard } from '../../components/PostCard';
 import { UploadArea, type UploadedFileInfo } from '../../components/UploadArea';
 import { VinylDisc } from '../../components/VinylDisc';
 import { SynthTunePlayer, claimAudioFocus, registerAudioFocus } from '../../lib/audio';
-import { demoStats } from '../../data/demo';
 import { isFirebaseConfigured } from '../../services/firebase/env';
 import { formatCount } from '../../lib/format';
 import { readAsDataUrl, uploadMedia, uploadOrDataUrl } from '../../lib/upload';
 import type { UserProfile } from '../../types';
+import '../../styles/area-profile.css';
 
 type ProfileView = 'main' | 'edit' | 'privacy' | 'stats' | 'followers' | 'following' | 'settings';
 
@@ -41,8 +41,7 @@ type ProfileView = 'main' | 'edit' | 'privacy' | 'stats' | 'followers' | 'follow
 const FavoriteVenuesMap = lazy(() => import('../../components/FavoriteVenuesMap'));
 
 function LoggedOut() {
-  const { users, loginDemo, registerDemo, showToast } = useApp();
-  const [choosing, setChoosing] = useState(false);
+  const { users, enterWithProfile, showToast } = useApp();
   const [registering, setRegistering] = useState<UserProfile | null>(null);
   const [name, setName] = useState('');
   const [username, setUsername] = useState('');
@@ -55,48 +54,54 @@ function LoggedOut() {
   );
 
   const startGoogle = async () => {
-    if (isFirebaseConfigured) {
-      setBusy(true);
-      try {
-        const { signInWithGoogle } = await import('../../services/firebase/auth');
-        const { getUserProfile } = await import('../../services/firebase/db');
-        const account = await signInWithGoogle();
-        const existing = await getUserProfile(account.uid);
-        if (existing) {
-          registerDemo(existing);
-        } else {
-          const draft: UserProfile = {
-            uid: account.uid,
-            name: account.name,
-            username: '',
-            email: account.email,
-            photoUrl: account.photoUrl,
-            bio: '',
-            bannerHue: 140,
-            accountType: 'normal',
-            isPrivate: false,
-            followers: 0,
-            following: 0,
-            postsCount: 0,
-            credits: 0,
-          };
-          setRegistering(draft);
-          setName(account.name);
-        }
-      } catch {
-        showToast('Não deu para entrar com o Google. Tenta de novo.');
-      } finally {
-        setBusy(false);
-      }
+    if (!isFirebaseConfigured) {
+      showToast('App indisponível no momento. Tenta de novo daqui a pouco.');
       return;
     }
-    setChoosing(true);
+    setBusy(true);
+    try {
+      const { signInWithGoogle } = await import('../../services/firebase/auth');
+      const { getUserProfile } = await import('../../services/firebase/db');
+      const account = await signInWithGoogle();
+      const existing = await getUserProfile(account.uid);
+      if (existing) {
+        enterWithProfile(existing);
+      } else {
+        const draft: UserProfile = {
+          uid: account.uid,
+          name: account.name,
+          username: '',
+          email: account.email,
+          photoUrl: account.photoUrl,
+          bio: '',
+          bannerHue: 140,
+          accountType: 'normal',
+          isPrivate: false,
+          followers: 0,
+          following: 0,
+          postsCount: 0,
+          credits: 0,
+        };
+        setRegistering(draft);
+        setName(account.name);
+      }
+    } catch {
+      showToast('Não deu para entrar com o Google. Tenta de novo.');
+    } finally {
+      setBusy(false);
+    }
   };
 
   if (registering) {
     return (
       <div className="page auth-page">
-        <img loading="lazy" decoding="async" src="/assets/logo-zonadub.webp" alt="ZonaDub" className="auth-logo" />
+        <img
+          loading="lazy"
+          decoding="async"
+          src="/assets/logo-zonadub.webp"
+          alt="ZonaDub"
+          className="auth-logo"
+        />
         <h1>Escolha seu @</h1>
         <form
           className="form"
@@ -107,22 +112,20 @@ function LoggedOut() {
               name: name.trim(),
               username: username.trim().replace(/^@/, '').toLowerCase(),
             };
-            if (isFirebaseConfigured) {
-              if (busy) return;
-              setBusy(true);
-              try {
-                const { registerProfile } = await import('../../services/firebase/db');
-                await registerProfile(profile);
-              } catch (error) {
-                console.error('registerProfile', error);
-                const { registerErrorMessage } = await import('../../lib/username');
-                showToast(registerErrorMessage(error));
-                return;
-              } finally {
-                setBusy(false);
-              }
+            if (busy) return;
+            setBusy(true);
+            try {
+              const { registerProfile } = await import('../../services/firebase/db');
+              await registerProfile(profile);
+            } catch (error) {
+              console.error('registerProfile', error);
+              const { registerErrorMessage } = await import('../../lib/username');
+              showToast(registerErrorMessage(error));
+              return;
+            } finally {
+              setBusy(false);
             }
-            registerDemo(profile);
+            enterWithProfile(profile);
           }}
         >
           <label>
@@ -163,42 +166,22 @@ function LoggedOut() {
 
   return (
     <div className="page auth-page">
-      <img loading="lazy" decoding="async" src="/assets/logo-zonadub.webp" alt="ZonaDub" className="auth-logo" />
-      {!choosing ? (
-        <button
-          type="button"
-          className="btn btn--google btn--block"
-          onClick={startGoogle}
-          disabled={busy}
-        >
-          <GoogleIcon size={20} />
-          {busy ? 'Abrindo o Google…' : 'Continuar com Google'}
-        </button>
-      ) : (
-        <div className="google-accounts" aria-label="Escolher conta Google (demonstração)">
-          <button type="button" className="list-row" onClick={() => loginDemo('ricardo')}>
-            <Avatar name="Ricardo Joaquim" hue={140} size={42} />
-            <span>
-              <strong>Ricardo Joaquim</strong>
-              <small>ricardo@exemplo.com</small>
-            </span>
-          </button>
-          <button
-            type="button"
-            className="list-row"
-            onClick={() => {
-              setRegistering(users.ana);
-              setName(users.ana.name);
-            }}
-          >
-            <Avatar name="Ana Beatriz" hue={20} size={42} />
-            <span>
-              <strong>Ana Beatriz</strong>
-              <small>ana@exemplo.com</small>
-            </span>
-          </button>
-        </div>
-      )}
+      <img
+        loading="lazy"
+        decoding="async"
+        src="/assets/logo-zonadub.webp"
+        alt="ZonaDub"
+        className="auth-logo"
+      />
+      <button
+        type="button"
+        className="btn btn--google btn--block"
+        onClick={startGoogle}
+        disabled={busy}
+      >
+        <GoogleIcon size={20} />
+        {busy ? 'Abrindo o Google…' : 'Continuar com Google'}
+      </button>
     </div>
   );
 }
@@ -228,20 +211,18 @@ function StatsView({ user, onBack }: { user: UserProfile; onBack: () => void }) 
     };
   }, [user.uid]);
   const mine = posts.filter((p) => p.authorUid === user.uid);
-  const stats = isFirebaseConfigured
-    ? {
-        visits7: real?.visits7 ?? 0,
-        visits30: real?.visits30 ?? 0,
-        dailyVisits: real?.dailyVisits ?? [0, 0, 0, 0, 0, 0, 0],
-        newFollowers: user.followers,
-        likes: mine.reduce((sum, p) => sum + p.likeCount, 0),
-        comments: mine.reduce((sum, p) => sum + p.comments.length, 0),
-        postViews: mine.reduce((sum, p) => sum + (p.viewCount ?? 0), 0),
-        mapViews: real?.mapViews ?? 0,
-        directionsClicks: real?.directionsClicks ?? 0,
-        flyerViews: real?.flyerViews ?? 0,
-      }
-    : demoStats[user.accountType];
+  const stats = {
+    visits7: real?.visits7 ?? 0,
+    visits30: real?.visits30 ?? 0,
+    dailyVisits: real?.dailyVisits ?? [0, 0, 0, 0, 0, 0, 0],
+    newFollowers: user.followers,
+    likes: mine.reduce((sum, p) => sum + p.likeCount, 0),
+    comments: mine.reduce((sum, p) => sum + p.comments.length, 0),
+    postViews: mine.reduce((sum, p) => sum + (p.viewCount ?? 0), 0),
+    mapViews: real?.mapViews ?? 0,
+    directionsClicks: real?.directionsClicks ?? 0,
+    flyerViews: real?.flyerViews ?? 0,
+  };
   const visits = period === 7 ? stats.visits7 : stats.visits30;
   const max = Math.max(1, ...stats.dailyVisits);
   return (
@@ -315,6 +296,76 @@ function StatsView({ user, onBack }: { user: UserProfile; onBack: () => void }) 
   );
 }
 
+/**
+ * "Pessoas que talvez você conheça" (estilo Instagram): perfis que a pessoa
+ * ainda não segue — fora ela mesma, bloqueados e quem já tem solicitação
+ * pendente — com Seguir direto no card.
+ */
+function SuggestedPeople({ inPage = false }: { inPage?: boolean }) {
+  const { me, users, following, followRequested, blocked, toggleFollow, openProfile } = useApp();
+  const [dismissed, setDismissed] = useState<Set<string>>(new Set());
+  if (!me) return null;
+  const suggested = Object.values(users)
+    .filter(
+      (u) =>
+        u.uid !== me.uid &&
+        Boolean(u.username) &&
+        !following.has(u.uid) &&
+        !followRequested.has(u.uid) &&
+        !blocked.has(u.uid) &&
+        !dismissed.has(u.uid),
+    )
+    .sort((a, b) => b.followers - a.followers)
+    .slice(0, 10);
+  if (suggested.length === 0) return null;
+  return (
+    <section
+      aria-label="Pessoas que talvez você conheça"
+      className={`suggest-section${inPage ? ' suggest-section--in-page' : ''}`}
+    >
+      <h2 className="suggest-title">Pessoas que talvez você conheça</h2>
+      <div className="suggest-carousel">
+        {suggested.map((u) => (
+          <div key={u.uid} className="suggest-card">
+            <button
+              type="button"
+              className="suggest-dismiss"
+              aria-label={`Dispensar sugestão de ${u.name}`}
+              onClick={() => setDismissed((prev) => new Set(prev).add(u.uid))}
+            >
+              <XIcon size={14} />
+            </button>
+            <button
+              type="button"
+              className="suggest-card-main"
+              onClick={() => openProfile(u.uid)}
+              aria-label={`Ver perfil de ${u.name}`}
+            >
+              <Avatar
+                name={u.name}
+                hue={u.bannerHue}
+                photoUrl={u.photoUrl || undefined}
+                size={56}
+              />
+              <span className="suggest-card-name">{u.name}</span>
+              <span className="suggest-card-sub">@{u.username}</span>
+            </button>
+            <div className="suggest-card-actions">
+              <button
+                type="button"
+                className="btn btn--primary btn--small"
+                onClick={() => toggleFollow(u.uid)}
+              >
+                {u.isPrivate ? 'Solicitar' : 'Seguir'}
+              </button>
+            </div>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 export function ProfilePage({ viewingUid }: { viewingUid?: string }) {
   const {
     me,
@@ -346,6 +397,8 @@ export function ProfilePage({ viewingUid }: { viewingUid?: string }) {
   const [view, setView] = useState<ProfileView>('main');
   const [postTab, setPostTab] = useState<'posts' | 'reposts' | 'saved'>('posts');
   const [photoViewerOpen, setPhotoViewerOpen] = useState(false);
+  // Folha de opções da foto/capa do próprio perfil (Trocar/Editar/Remover).
+  const [photoSheet, setPhotoSheet] = useState<'photoUrl' | 'bannerUrl' | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [confirmBlock, setConfirmBlock] = useState(false);
   // Música fixada: arquivo enviado nesta sessão e estado do player da pílula.
@@ -396,34 +449,33 @@ export function ProfilePage({ viewingUid }: { viewingUid?: string }) {
     return () => window.clearInterval(id);
   }, [pinnedPlaying]);
 
-  // Troca foto/capa com prévia imediata. Com Firebase, a prévia é só local
-  // e o valor salvo é a URL do Storage; no demo, salva a data URL como antes.
-  const readImage = (
-    file: File | undefined,
+  // Salva foto/capa já recortada pelo editor, com prévia local imediata;
+  // o valor gravado é a URL do Cloudinary. Erro sobe para a folha do
+  // editor mostrar e continuar aberta.
+  const saveImageFile = async (
     field: 'photoUrl' | 'bannerUrl',
+    file: File,
     successMessage: string,
   ) => {
-    if (!file) return;
-    if (!isFirebaseConfigured || !me) {
-      void readAsDataUrl(file).then((url) => {
-        updateMe({ [field]: url });
-        showToast(successMessage);
-      });
-      return;
+    if (isFirebaseConfigured && me) {
+      const previewUrl = await readAsDataUrl(file);
+      setMediaPreview((prev) => ({ ...prev, [field]: previewUrl }));
     }
-    void (async () => {
-      try {
-        const previewUrl = await readAsDataUrl(file);
-        setMediaPreview((prev) => ({ ...prev, [field]: previewUrl }));
-        const url = await uploadOrDataUrl(me.uid, 'profile', file, true);
-        updateMe({ [field]: url });
-        showToast(successMessage);
-      } catch {
-        showToast('Não consegui enviar a imagem. Tenta de novo.');
-      } finally {
-        setMediaPreview((prev) => ({ ...prev, [field]: undefined }));
-      }
-    })();
+    try {
+      const url = await uploadOrDataUrl(me?.uid, 'profile', file, true);
+      updateMe({ [field]: url });
+      showToast(successMessage);
+    } finally {
+      setMediaPreview((prev) => ({ ...prev, [field]: undefined }));
+    }
+  };
+
+  const removeImage = (field: 'photoUrl' | 'bannerUrl') => {
+    // '' (não undefined): o sanitize do backend apaga undefined e a remoção
+    // não persistiria no Firestore; vazio é falsy em toda exibição.
+    updateMe({ [field]: '' });
+    setMediaPreview((prev) => ({ ...prev, [field]: undefined }));
+    showToast(field === 'photoUrl' ? 'Foto removida' : 'Capa removida');
   };
 
   const user = viewingUid ? users[viewingUid] : me;
@@ -458,6 +510,29 @@ export function ProfilePage({ viewingUid }: { viewingUid?: string }) {
   const mutual = Object.values(users)
     .filter((u) => following.has(u.uid) && u.uid !== user.uid && u.uid !== me?.uid)
     .slice(0, 2);
+
+  // Folha Trocar/Editar/Remover da foto e da capa — só no próprio perfil.
+  // Foto de outra pessoa continua só visualizando (photoViewer).
+  const photoSheetEl =
+    isMe && photoSheet ? (
+      <PhotoEditorSheet
+        title={photoSheet === 'photoUrl' ? 'Foto de perfil' : 'Capa do perfil'}
+        currentUrl={(photoSheet === 'photoUrl' ? user.photoUrl : user.bannerUrl) || undefined}
+        aspect={photoSheet === 'photoUrl' ? 1 : 3}
+        round={photoSheet === 'photoUrl'}
+        onClose={() => setPhotoSheet(null)}
+        onSaveFile={(file) =>
+          saveImageFile(
+            photoSheet,
+            file,
+            photoSheet === 'photoUrl' ? 'Foto atualizada!' : 'Capa atualizada!',
+          )
+        }
+        onRemove={async () => removeImage(photoSheet)}
+      />
+    ) : null;
+  const effectivePhotoUrl = (isMe ? mediaPreview.photoUrl : undefined) ?? user.photoUrl;
+  const effectiveBannerUrl = (isMe ? mediaPreview.bannerUrl : undefined) ?? user.bannerUrl;
 
   // Favoritas = tunes salvas + curtidas, sem repetir, salvas primeiro.
   const favoriteTunes = [...savedTunes, ...likedTunes].filter(
@@ -576,37 +651,38 @@ export function ProfilePage({ viewingUid }: { viewingUid?: string }) {
         >
           <div className="edit-media">
             <span className="edit-media-label">Capa</span>
-            <div
-              className="edit-banner-preview"
-              style={{
-                backgroundImage:
-                  mediaPreview.bannerUrl || user.bannerUrl
-                    ? `url(${mediaPreview.bannerUrl ?? user.bannerUrl})`
+            <div className="edit-banner-wrap">
+              <div
+                className="edit-banner-preview is-editable"
+                role="button"
+                tabIndex={0}
+                aria-label="Alterar capa do perfil"
+                onClick={() => setPhotoSheet('bannerUrl')}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    setPhotoSheet('bannerUrl');
+                  }
+                }}
+                style={{
+                  backgroundImage: effectiveBannerUrl
+                    ? `url(${effectiveBannerUrl})`
                     : `linear-gradient(140deg, hsl(${user.bannerHue} 60% 34%), hsl(${(user.bannerHue + 80) % 360} 65% 18%))`,
-              }}
-            />
+                }}
+              />
+              <PhotoCameraButton
+                label="Alterar capa do perfil"
+                onClick={() => setPhotoSheet('bannerUrl')}
+              />
+            </div>
             <div className="edit-media-actions">
-              <label className="btn btn--ghost btn--small edit-file-btn">
-                <ImageIcon size={16} /> Enviar capa
-                <input
-                  type="file"
-                  accept="image/*"
-                  hidden
-                  onChange={(e) => readImage(e.target.files?.[0], 'bannerUrl', 'Capa atualizada!')}
-                />
-              </label>
-              {user.bannerUrl && (
-                <button
-                  type="button"
-                  className="btn btn--ghost btn--small btn--danger-ghost"
-                  onClick={() => {
-                    updateMe({ bannerUrl: undefined });
-                    showToast('Capa removida');
-                  }}
-                >
-                  <TrashIcon size={16} /> Remover
-                </button>
-              )}
+              <button
+                type="button"
+                className="btn btn--ghost btn--small"
+                onClick={() => setPhotoSheet('bannerUrl')}
+              >
+                <CameraIcon size={16} /> Alterar capa
+              </button>
             </div>
           </div>
           <label>
@@ -622,33 +698,28 @@ export function ProfilePage({ viewingUid }: { viewingUid?: string }) {
           <div className="edit-media">
             <span className="edit-media-label">Foto de perfil</span>
             <div className="edit-media-actions">
-              <Avatar
-                name={user.name}
-                hue={user.bannerHue}
-                photoUrl={mediaPreview.photoUrl ?? user.photoUrl}
-                size={52}
-              />
-              <label className="btn btn--ghost btn--small edit-file-btn">
-                <CameraIcon size={16} /> Enviar foto
-                <input
-                  type="file"
-                  accept="image/*"
-                  hidden
-                  onChange={(e) => readImage(e.target.files?.[0], 'photoUrl', 'Foto atualizada!')}
+              <span className="photo-edit-wrap">
+                <Avatar
+                  name={user.name}
+                  hue={user.bannerHue}
+                  photoUrl={effectivePhotoUrl || undefined}
+                  size={52}
+                  onClick={() => setPhotoSheet('photoUrl')}
+                  label="Alterar foto de perfil"
                 />
-              </label>
-              {user.photoUrl && (
-                <button
-                  type="button"
-                  className="btn btn--ghost btn--small btn--danger-ghost"
-                  onClick={() => {
-                    updateMe({ photoUrl: undefined });
-                    showToast('Foto removida');
-                  }}
-                >
-                  <TrashIcon size={16} /> Remover
-                </button>
-              )}
+                <PhotoCameraButton
+                  small
+                  label="Alterar foto de perfil"
+                  onClick={() => setPhotoSheet('photoUrl')}
+                />
+              </span>
+              <button
+                type="button"
+                className="btn btn--ghost btn--small"
+                onClick={() => setPhotoSheet('photoUrl')}
+              >
+                <CameraIcon size={16} /> Alterar foto
+              </button>
             </div>
           </div>
           <label>
@@ -699,8 +770,7 @@ export function ProfilePage({ viewingUid }: { viewingUid?: string }) {
               onFile={async (file) => {
                 setPinnedFile({ name: file.name, size: file.size, type: file.type });
                 try {
-                  // No modo real sobe a mídia (Cloudinary) e salva a URL;
-                  // no demo, URL local, como antes.
+                  // Sobe a mídia (Cloudinary) e salva a URL.
                   const audioUrl = await uploadMedia(user.uid, 'tunes', file);
                   updateMe({
                     pinnedMusic: {
@@ -814,6 +884,7 @@ export function ProfilePage({ viewingUid }: { viewingUid?: string }) {
             Salvar
           </button>
         </form>
+        {photoSheetEl}
       </div>
     );
   }
@@ -918,7 +989,11 @@ export function ProfilePage({ viewingUid }: { viewingUid?: string }) {
   }
 
   if ((view === 'followers' || view === 'following') && isMe) {
-    const list = Object.values(users).filter((u) => u.uid !== user.uid && u.username);
+    // "Seguindo" sai do conjunto real de quem sigo; a lista de seguidores
+    // não tem fonte no store ainda, então mantém a listagem atual.
+    const list = Object.values(users).filter(
+      (u) => u.uid !== user.uid && u.username && (view === 'followers' || following.has(u.uid)),
+    );
     return (
       <div className="page">
         <button type="button" className="back-btn" onClick={() => setView('main')}>
@@ -927,13 +1002,19 @@ export function ProfilePage({ viewingUid }: { viewingUid?: string }) {
         <h1 className="page-title">{view === 'followers' ? 'Seguidores' : 'Seguindo'}</h1>
         {list.map((u) => (
           <button key={u.uid} type="button" className="list-row" onClick={() => openProfile(u.uid)}>
-            <Avatar name={u.name} hue={u.bannerHue} photoUrl={u.photoUrl} size={42} />
+            <Avatar name={u.name} hue={u.bannerHue} photoUrl={u.photoUrl || undefined} size={42} />
             <span className="list-row-main">
               <strong>{u.name}</strong>
               <small>@{u.username}</small>
             </span>
           </button>
         ))}
+        {list.length === 0 && (
+          <p className="muted empty-note">
+            {view === 'following' ? 'Você ainda não segue ninguém.' : 'Nenhum seguidor ainda.'}
+          </p>
+        )}
+        <SuggestedPeople inPage />
       </div>
     );
   }
@@ -941,10 +1022,24 @@ export function ProfilePage({ viewingUid }: { viewingUid?: string }) {
   return (
     <div className="page page--profile">
       <div
-        className={`profile-banner${user.bannerUrl ? ' has-photo' : ''}`}
+        className={`profile-banner${effectiveBannerUrl ? ' has-photo' : ''}${isMe ? ' is-editable' : ''}`}
+        role={isMe ? 'button' : undefined}
+        tabIndex={isMe ? 0 : undefined}
+        aria-label={isMe ? 'Alterar capa do perfil' : undefined}
+        onClick={isMe ? () => setPhotoSheet('bannerUrl') : undefined}
+        onKeyDown={
+          isMe
+            ? (e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  setPhotoSheet('bannerUrl');
+                }
+              }
+            : undefined
+        }
         style={{
-          backgroundImage: user.bannerUrl
-            ? `url(${user.bannerUrl})`
+          backgroundImage: effectiveBannerUrl
+            ? `url(${effectiveBannerUrl})`
             : `linear-gradient(140deg, hsl(${user.bannerHue} 60% 34%), hsl(${(user.bannerHue + 80) % 360} 65% 18%))`,
         }}
       >
@@ -952,17 +1047,29 @@ export function ProfilePage({ viewingUid }: { viewingUid?: string }) {
           <button
             type="button"
             className="profile-back-btn"
-            onClick={() => openProfile(null)}
+            onClick={(e) => {
+              e.stopPropagation();
+              openProfile(null);
+            }}
             aria-label="Voltar"
           >
             <ChevronLeftIcon size={20} /> Voltar
           </button>
         )}
+        {isMe && (
+          <PhotoCameraButton
+            label="Alterar capa do perfil"
+            onClick={() => setPhotoSheet('bannerUrl')}
+          />
+        )}
         {isMe ? (
           <button
             type="button"
             className="gear-btn"
-            onClick={() => setView('settings')}
+            onClick={(e) => {
+              e.stopPropagation();
+              setView('settings');
+            }}
             aria-label="Configurações do perfil"
           >
             <GearIcon size={20} />
@@ -986,14 +1093,22 @@ export function ProfilePage({ viewingUid }: { viewingUid?: string }) {
       </div>
 
       <div className="profile-head">
-        <Avatar
-          name={user.name}
-          hue={user.bannerHue}
-          photoUrl={user.photoUrl}
-          size={84}
-          onClick={() => setPhotoViewerOpen(true)}
-          label={`Ver foto de ${user.name}`}
-        />
+        <span className="photo-edit-wrap">
+          <Avatar
+            name={user.name}
+            hue={user.bannerHue}
+            photoUrl={effectivePhotoUrl || undefined}
+            size={84}
+            onClick={() => (isMe ? setPhotoSheet('photoUrl') : setPhotoViewerOpen(true))}
+            label={isMe ? 'Alterar foto de perfil' : `Ver foto de ${user.name}`}
+          />
+          {isMe && (
+            <PhotoCameraButton
+              label="Alterar foto de perfil"
+              onClick={() => setPhotoSheet('photoUrl')}
+            />
+          )}
+        </span>
         <h1 className="profile-name">
           {user.name}
           {user.isPrivate && <LockIcon size={17} />}
@@ -1001,6 +1116,7 @@ export function ProfilePage({ viewingUid }: { viewingUid?: string }) {
             <ColetivoAvatar
               name={pinnedColetivo.name}
               hue={pinnedColetivo.hue}
+              photoUrl={pinnedColetivo.photoUrl || undefined}
               size={26}
               onClick={() => openColetivo(pinnedColetivo.id)}
             />
@@ -1103,6 +1219,9 @@ export function ProfilePage({ viewingUid }: { viewingUid?: string }) {
           </section>
         )}
       </div>
+
+      {/* Depois de seguir alguém, sugere outras pessoas (estilo Instagram). */}
+      {!isMe && me && iFollow && !blocked.has(user.uid) && <SuggestedPeople />}
 
       {!isMe && blocked.has(user.uid) ? (
         <div className="private-box">
@@ -1290,6 +1409,8 @@ export function ProfilePage({ viewingUid }: { viewingUid?: string }) {
           </div>
         </div>
       )}
+
+      {photoSheetEl}
 
       {photoViewerOpen && (
         <div
