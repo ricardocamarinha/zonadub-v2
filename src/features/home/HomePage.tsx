@@ -115,7 +115,7 @@ function FlyerLightbox({ flyer, onClose }: { flyer: Flyer; onClose: () => void }
 }
 
 export function HomePage() {
-  const { flyers, posts, blocked } = useApp();
+  const { flyers, posts, blocked, setCreateKind } = useApp();
   const [zone, setZone] = useState<(typeof ZONE_FILTERS)[number]>('Todas as zonas');
   const [expandedFlyer, setExpandedFlyer] = useState<Flyer | null>(null);
   const visibleFlyers = flyers.filter((f) => zone === 'Todas as zonas' || f.zone === zone);
@@ -142,8 +142,8 @@ export function HomePage() {
             </button>
           ))}
         </div>
-        {/* Sem card gigante de publicar: publicar é pelo botão Flyer da
-            área de criar logo abaixo. Zona vazia mostra só o aviso. */}
+        {/* Zona vazia: aviso reggae com atalho discreto para publicar
+            (mesmo fluxo do botão Flyer da área de criar, com créditos). */}
         {visibleFlyers.length > 0 ? (
           <div className="flyer-carousel">
             {visibleFlyers.map((flyer) => (
@@ -151,11 +151,30 @@ export function HomePage() {
             ))}
           </div>
         ) : (
-          <p className="flyer-zone-empty" role="status">
-            {zone === 'Todas as zonas'
-              ? 'Aguardando flyers dessa semana'
-              : 'Aguardando flyers dessa zona'}
-          </p>
+          <div className="flyer-zone-empty" role="status">
+            <div className="flyer-zone-empty-text">
+              <p className="flyer-zone-empty-title">
+                {zone === 'Todas as zonas'
+                  ? 'Aguardando flyers dessa semana'
+                  : 'Aguardando flyers dessa zona'}
+              </p>
+              <button
+                type="button"
+                className="flyer-zone-empty-link"
+                onClick={() => setCreateKind('flyer')}
+              >
+                Publique o flyer do seu evento
+              </button>
+            </div>
+            <button
+              type="button"
+              className="flyer-zone-empty-add"
+              aria-label="Publicar flyer do seu evento"
+              onClick={() => setCreateKind('flyer')}
+            >
+              +
+            </button>
+          </div>
         )}
       </section>
 
