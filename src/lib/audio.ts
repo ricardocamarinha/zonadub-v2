@@ -1,6 +1,6 @@
 /**
  * Motor de áudio do ZonaDub (WebAudio puro, sem arquivos).
- * - Tunes de exemplo são sintetizadas (baixo + skank + chimbal) a partir de uma "seed".
+ * - Tune sem arquivo cai num dub sintetizado (baixo + skank + chimbal) a partir da "seed".
  * - Sirenes e samples também são sintetizados e passam pelo eco de dub.
  * - Tunes enviadas do celular usam HTMLAudioElement (ver MixerPage).
  */

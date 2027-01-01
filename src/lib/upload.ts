@@ -79,7 +79,7 @@ async function uploadReal(
   return storage.uploadUserFile(uid, folder, finalFile);
 }
 
-/** Modo demo/sem usuário: data URL local (persiste no aparelho). */
+/** Sem usuário logado: data URL local (persiste no aparelho). */
 export async function uploadOrDataUrl(
   uid: string | null | undefined,
   folder: UploadFolder,
@@ -89,7 +89,7 @@ export async function uploadOrDataUrl(
   return (await uploadReal(uid, folder, file, compress)) ?? readAsDataUrl(file);
 }
 
-/** Modo demo/sem usuário: URL local do arquivo (some ao recarregar). */
+/** Sem usuário logado: URL local do arquivo (some ao recarregar). */
 export async function uploadMedia(
   uid: string | null | undefined,
   folder: UploadFolder,
