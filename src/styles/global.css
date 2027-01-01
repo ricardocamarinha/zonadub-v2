@@ -4292,3 +4292,97 @@ html[data-theme='dark'] .zd-tiles-light .leaflet-tile {
     animation: none;
   }
 }
+
+/* ---------- Legenda acima do conteúdo, play quadrado, voltar/Ver mais ---------- */
+/* Legenda logo abaixo de foto/nome, antes da mídia/tune. */
+.post-text {
+  padding: 2px 16px 10px;
+}
+/* Play das tunes: quadrado com pontas levemente arredondadas. */
+.tune-play-btn {
+  border-radius: 12px;
+}
+/* Botões voltar e similares: Archivo Black, grossura dos títulos. */
+.back-btn,
+.profile-back-btn {
+  font-family: 'Archivo Black', 'Arial Black', Impact, system-ui, sans-serif;
+  font-weight: 400;
+  font-size: 0.85rem;
+  letter-spacing: 0.01em;
+  text-transform: uppercase;
+}
+/* "Ver mais" ao lado de Mensagens: mesma fonte/grossura do título. */
+.section-head-btn {
+  font-family: 'Archivo Black', 'Arial Black', Impact, system-ui, sans-serif;
+  font-weight: 400;
+  font-size: 0.8rem;
+  letter-spacing: 0.01em;
+  text-transform: uppercase;
+}
+
+/* ---------- Sirenes: título + Adicionar à direita ---------- */
+.sirens-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.sirens-head .page-title {
+  margin: 8px 0 14px;
+}
+.sirens-samples-title {
+  margin: 20px 0 8px;
+}
+.sirens-add-btn {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  font-family: 'Archivo Black', 'Arial Black', Impact, system-ui, sans-serif;
+  font-weight: 400;
+  font-size: 0.72rem;
+  letter-spacing: 0.01em;
+  text-transform: uppercase;
+}
+.sirens .siren-pads {
+  margin-top: 14px;
+}
+.sample-grid .custom-siren {
+  position: relative;
+  display: grid;
+}
+.sample-grid .custom-siren .sample-pad {
+  width: 100%;
+  height: 100%;
+}
+.sample-pad.is-active {
+  background: var(--yellow);
+  color: #171200;
+}
+
+/* ---------- Editar perfil: Para você com salvar ao lado ---------- */
+.favorite-tune-row {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+}
+.favorite-tune-row .favorite-tune {
+  flex: 1;
+  min-width: 0;
+}
+.favorite-tune-save {
+  flex: none;
+  width: 46px;
+  display: grid;
+  place-items: center;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  color: var(--muted);
+  cursor: pointer;
+}
+.favorite-tune-save.is-saved {
+  color: var(--yellow);
+  border-color: var(--yellow);
+}

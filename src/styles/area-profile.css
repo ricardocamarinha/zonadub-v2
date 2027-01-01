@@ -471,3 +471,44 @@
   justify-content: flex-end;
   gap: 8px;
 }
+
+/* Membros do coletivo: administrador em interruptor + cargo personalizado. */
+.coletivo-admin-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 12px 14px;
+  margin: 4px 0 10px;
+}
+.coletivo-admin-row small {
+  display: block;
+  color: var(--muted);
+  margin-top: 2px;
+}
+.coletivo-role-form {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 14px;
+}
+.coletivo-role-label {
+  font-weight: 700;
+}
+.coletivo-role-input {
+  width: 100%;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--input);
+  color: var(--text);
+  font: inherit;
+  outline: none;
+}
+.coletivo-role-input:focus {
+  border-color: var(--green);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--green) 25%, transparent);
+}
