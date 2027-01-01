@@ -234,7 +234,8 @@ p {
   justify-content: space-around;
   align-items: center;
   padding: 8px 10px;
-  border-radius: 999px;
+  /* Quadrado com bordas levemente arredondadas (não é mais pill). */
+  border-radius: 18px;
   background: var(--nav);
   backdrop-filter: blur(16px);
   border: 1px solid var(--border);
@@ -243,7 +244,7 @@ p {
 .bottom-nav-item {
   width: 52px;
   height: 44px;
-  border-radius: 999px;
+  border-radius: 14px;
   position: relative;
   display: grid;
   place-items: center;

@@ -84,9 +84,15 @@ nav.bottom-nav .bottom-nav-item:focus-visible {
   animation: flyer-empty-drift 14s ease-in-out infinite alternate;
   color: var(--text);
 }
-.page--home .flyer-zone-empty-title {
+.page--home .flyer-zone-empty-text {
   flex: 1;
   min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+}
+.page--home .flyer-zone-empty-title {
   margin: 0;
   text-align: center;
   /* Mesma grossura do título "Flyers da Semana", texto menor, uma linha. */
@@ -97,6 +103,31 @@ nav.bottom-nav .bottom-nav-item:focus-visible {
   line-height: 1.25;
   letter-spacing: 0.01em;
   text-transform: uppercase;
+}
+/* Abaixo do título: convite menor, fonte mais fina, sublinhado, uma linha. */
+.page--home .flyer-zone-empty-link {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+  font-family: 'Archivo', system-ui, sans-serif;
+  font-weight: 500;
+  font-size: clamp(0.5rem, 2.7vw, 0.68rem);
+  line-height: 1.25;
+  white-space: nowrap;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  -webkit-tap-highlight-color: transparent;
+}
+.page--home .flyer-zone-empty-link:focus:not(:focus-visible) {
+  outline: none;
+}
+.page--home .flyer-zone-empty-link:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--green) 65%, transparent);
+  outline-offset: 2px;
+  border-radius: 6px;
 }
 .page--home .flyer-zone-empty-add {
   /* À direita, centralizado na vertical (margin-top = metade da altura,
@@ -116,10 +147,7 @@ nav.bottom-nav .bottom-nav-item:focus-visible {
   background: color-mix(in srgb, var(--surface) 35%, transparent);
   color: inherit;
   cursor: pointer;
-  /* "+" com a mesma grossura visual da fonte do título. */
-  font-family: 'Archivo Black', 'Arial Black', Impact, system-ui, sans-serif;
-  font-size: 1.3rem;
-  line-height: 1;
+  line-height: 0;
   -webkit-tap-highlight-color: transparent;
   /* Pulsando de leve para chamar o toque. */
   animation: flyer-empty-add-pulse 1.8s ease-in-out infinite;
