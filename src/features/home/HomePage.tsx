@@ -5,6 +5,7 @@ import { FlyerActions, flyerBackground } from '../../components/FlyerCard';
 import { PostCard } from '../../components/PostCard';
 import { CreateBar } from '../../components/CreateBar';
 import { flyerPriceLabel } from '../../lib/format';
+import { lightImageUrl } from '../../lib/media';
 import type { Flyer, Zone } from '../../types';
 
 const ZONE_FILTERS: ('Todas as zonas' | Zone)[] = [
@@ -24,7 +25,7 @@ function FlyerCard({ flyer, onExpand }: { flyer: Flyer; onExpand: (flyer: Flyer)
       style={flyer.imageUrl ? undefined : { background: flyerBackground(flyer) }}
     >
       {flyer.imageUrl ? (
-        <img className="flyer-photo" src={flyer.imageUrl} alt="" loading="lazy" />
+        <img className="flyer-photo" src={lightImageUrl(flyer.imageUrl, 900)} alt="" loading="lazy" />
       ) : (
         <div className="flyer-art" aria-hidden="true">
           <img src="/assets/logo-zonadub.webp" alt="" loading="lazy" />
@@ -74,7 +75,7 @@ function FlyerLightbox({ flyer, onClose }: { flyer: Flyer; onClose: () => void }
             <img
               loading="lazy"
               decoding="async"
-              src={flyer.imageUrl}
+              src={lightImageUrl(flyer.imageUrl, 1200)}
               alt={`Flyer ${flyer.title}`}
             />
           ) : (
