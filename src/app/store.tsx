@@ -76,6 +76,8 @@ interface AppStore {
   venues: Venue[];
   coletivos: Coletivo[];
   onlineUids: Set<string>;
+  /** Quem está digitando: uid -> conversa + epoch do último sinal. */
+  typingByUid: Record<string, { conversationId: string; atMs: number }>;
   conversations: Conversation[];
   notifications: AppNotification[];
   unreadNotifications: number;
@@ -182,8 +184,22 @@ interface AppStore {
   publishPlaylistToFeed: (playlistId: string) => void;
   sendPlaylistToPerson: (playlistId: string, uid: string) => void;
   sendPlaylistToColetivo: (playlistId: string, coletivoId: string) => void;
-  sendChatMessage: (conversationId: string, text: string) => void;
+  sendChatMessage: (
+    conversationId: string,
+    text: string,
+    replyTo?: { id: string; senderUid: string; text: string },
+  ) => void;
   markConversationRead: (id: string) => void;
+  /** Sinal de digitando (throttle fica na tela do chat); null limpa. */
+  setTyping: (conversationId: string | null) => void;
+  /** Fixa/desfixa conversa no topo da lista (persistido no perfil). */
+  togglePinConversation: (id: string) => void;
+  /** Exclui a conversa só pra mim (volta se chegar mensagem nova). */
+  deleteConversation: (id: string) => void;
+  /** Exclui a própria mensagem (vira "Mensagem excluída"). */
+  deleteChatMessage: (conversationId: string, messageId: string) => void;
+  /** Fixa/desfixa coletivo no topo da lista (persistido no perfil). */
+  togglePinColetivo: (id: string) => void;
   toggleFollow: (uid: string) => void;
   toggleBlock: (uid: string) => void;
   toggleHiddenFrom: (uid: string) => void;
@@ -252,6 +268,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [venues, setVenues] = useState<Venue[]>([]);
   const [coletivos, setColetivos] = useState<Coletivo[]>([]);
   const [onlineUids, setOnlineUids] = useState<Set<string>>(new Set());
+  const [typingByUid, setTypingByUid] = useState<
+    Record<string, { conversationId: string; atMs: number }>
+  >({});
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
   const [following, setFollowing] = useState<Set<string>>(new Set());
@@ -348,6 +367,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   // Dados pessoais da conta anterior não vazam para a próxima/deslogado.
   const resetPersonalState = useCallback(() => {
+    setTypingByUid({});
     setConversations([]);
     setNotifications([]);
     setFollowing(new Set());
@@ -437,6 +457,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
                   ? prev
                   : state.onlineUids,
               );
+              setTypingByUid(state.typingByUid);
               setConversations((prev) => mergeBackendConversations(prev, state.conversations, uid));
               setNotifications(state.notifications);
               setFollowing(state.following);
@@ -563,6 +584,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       venues,
       coletivos,
       onlineUids,
+      typingByUid,
       conversations,
       notifications,
       unreadNotifications: notifications.filter((n) => !n.read).length,
@@ -1167,21 +1189,82 @@ export function AppProvider({ children }: { children: ReactNode }) {
         backend((m) => m.createPostDoc(post));
         showToast('Playlist enviada para o coletivo');
       },
-      sendChatMessage: (convId, text) => {
+      sendChatMessage: (convId, text, replyTo) => {
         if (!meUid || !text.trim()) return;
         setConversations((prev) =>
           appendMessageToConversation(prev, convId, {
             id: nextId('msg'),
             senderUid: meUid,
             text: text.trim(),
+            ...(replyTo ? { replyTo } : {}),
             timeLabel: 'agora',
             createdMs: Date.now(),
           }),
         );
         const conv = conversations.find((c) => c.id === convId);
         if (conv && me) {
-          backend((m) => m.sendMessageDoc(meUid, conv.otherUid, { text: text.trim() }, me.name));
+          backend((m) =>
+            m.sendMessageDoc(
+              meUid,
+              conv.otherUid,
+              { text: text.trim(), ...(replyTo ? { replyTo } : {}) },
+              me.name,
+            ),
+          );
         }
+      },
+      setTyping: (convId) => {
+        if (meUid) backend((m) => m.setTypingDoc(meUid, convId));
+      },
+      togglePinConversation: (id) => {
+        if (!meUid || !me) return;
+        const current = me.pinnedConversationIds ?? [];
+        const pinned = !current.includes(id);
+        const next = pinned ? [id, ...current] : current.filter((x) => x !== id);
+        updateMe({ pinnedConversationIds: next });
+        setConversations((prev) =>
+          prev.map((c) => (c.id === id ? { ...c, pinned } : c)),
+        );
+        showToast(pinned ? 'Conversa fixada no topo' : 'Conversa desafixada');
+      },
+      deleteConversation: (id) => {
+        setConversations((prev) => prev.filter((c) => c.id !== id));
+        if (conversationId === id) setConversationId(null);
+        if (meUid) backend((m) => m.deleteConversationDoc(meUid, id));
+        showToast('Conversa excluída');
+      },
+      deleteChatMessage: (convId, messageId) => {
+        setConversations((prev) =>
+          prev.map((c) =>
+            c.id !== convId
+              ? c
+              : {
+                  ...c,
+                  messages: c.messages.map((m) =>
+                    m.id === messageId
+                      ? {
+                          id: m.id,
+                          senderUid: m.senderUid,
+                          deleted: true,
+                          timeLabel: m.timeLabel,
+                          createdMs: m.createdMs,
+                        }
+                      : m,
+                  ),
+                },
+          ),
+        );
+        backend((m) => m.deleteMessageDoc(convId, messageId));
+        showToast('Mensagem excluída');
+      },
+      togglePinColetivo: (id) => {
+        if (!meUid || !me) return;
+        const current = me.pinnedColetivoIds ?? [];
+        const pinned = !current.includes(id);
+        updateMe({
+          pinnedColetivoIds: pinned ? [id, ...current] : current.filter((x) => x !== id),
+        });
+        showToast(pinned ? 'Coletivo fixado no topo' : 'Coletivo desafixado');
       },
       markConversationRead: (id) => {
         setConversations((prev) => prev.map((c) => (c.id === id ? { ...c, unread: 0 } : c)));
@@ -1357,6 +1440,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       venues,
       coletivos,
       onlineUids,
+      typingByUid,
       conversations,
       notifications,
       following,
