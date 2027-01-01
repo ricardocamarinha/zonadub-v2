@@ -8,9 +8,12 @@
   /* minmax(0,…) impede título/slider de alargar um deck e encolher o outro. */
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 10px;
-  align-items: stretch;
+  /* Nivelados pelo topo: Deck B nunca nasce deslocado pra baixo. */
+  align-items: start;
 }
 .page--mixer .deck {
+  align-self: start;
+  margin: 0;
   height: 100%;
   min-width: 0;
   display: grid;
