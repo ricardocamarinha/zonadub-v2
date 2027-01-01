@@ -4315,7 +4315,7 @@ html[data-theme='dark'] .zd-tiles-light .leaflet-tile {
 .section-head-btn {
   font-family: 'Archivo Black', 'Arial Black', Impact, system-ui, sans-serif;
   font-weight: 400;
-  font-size: 0.8rem;
+  font-size: 0.7rem;
   letter-spacing: 0.01em;
   text-transform: uppercase;
 }
@@ -4341,7 +4341,7 @@ html[data-theme='dark'] .zd-tiles-light .leaflet-tile {
   white-space: nowrap;
   font-family: 'Archivo Black', 'Arial Black', Impact, system-ui, sans-serif;
   font-weight: 400;
-  font-size: 0.72rem;
+  font-size: 0.64rem;
   letter-spacing: 0.01em;
   text-transform: uppercase;
 }
@@ -4478,9 +4478,9 @@ html[data-theme='dark'] .zd-tiles-light .leaflet-tile {
 }
 .sirens-add-btn,
 .section-head-btn {
-  height: 36px;
-  padding: 0 14px;
-  border-radius: 12px;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 10px;
   align-self: center;
 }
 .section-head .page-title {
@@ -4543,7 +4543,11 @@ html[data-theme='dark'] .zd-tiles-light .leaflet-tile {
 .tune-seek::-webkit-slider-runnable-track {
   height: 5px;
   border-radius: 99px;
-  background: linear-gradient(to right, var(--green) var(--seek-pct), var(--surface-2) var(--seek-pct));
+  background: linear-gradient(
+    to right,
+    var(--green) var(--seek-pct),
+    var(--surface-2) var(--seek-pct)
+  );
 }
 .tune-seek::-webkit-slider-thumb {
   -webkit-appearance: none;
@@ -4572,15 +4576,7 @@ html[data-theme='dark'] .zd-tiles-light .leaflet-tile {
   border: 0;
 }
 
-/* ---------- Postado por @usuario abaixo do nome da música (só tune) ---------- */
-.tune-posted-by {
-  color: var(--muted);
-  font-size: 0.8rem;
-  margin-top: 1px;
-}
-.tune-posted-by .link-btn {
-  color: var(--text);
-  font-weight: 700;
-  font-size: 0.8rem;
-  padding: 0;
+/* ---------- Busca de mensagens (tela Ver mais) ---------- */
+.messages-search {
+  margin: 4px 0 14px;
 }
