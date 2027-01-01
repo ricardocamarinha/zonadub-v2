@@ -3749,12 +3749,12 @@ button.history-term:hover {
 
 /* ---------- Transições de toque/navegação (fluido e rápido) ---------- */
 .page {
-  animation: page-in 0.19s cubic-bezier(0.22, 0.61, 0.36, 1) both;
+  animation: page-in 0.19s cubic-bezier(0.22, 0.61, 0.36, 1) backwards;
 }
 /* Chat/mapa têm transform/posicionamento próprios: só fade, sem deslocar. */
 .page--chat,
 .page--map {
-  animation: page-fade 0.19s ease both;
+  animation: page-fade 0.19s ease backwards;
 }
 @keyframes page-fade {
   from {
@@ -3999,4 +3999,62 @@ button:active {
 }
 button.coletivo-container:hover {
   background: var(--surface-2);
+}
+
+
+/* ---------- Rodada: folhas, Criar, Mixer ícones, mapa, presença ---------- */
+/* Folha sempre acima da barra inferior e centralizada; conteúdo rola
+   dentro dela e o botão de salvar nunca fica escondido atrás do menu. */
+.overlay {
+  z-index: 120;
+}
+.sheet {
+  margin-inline: auto;
+  max-height: calc(100dvh - var(--header-h) - 24px);
+  padding-bottom: calc(24px + env(safe-area-inset-bottom));
+  overscroll-behavior: contain;
+}
+.sheet-header {
+  background: var(--sheet);
+  z-index: 2;
+}
+/* "Criar" e títulos das folhas: Archivo Black, grossura de Flyers da Semana. */
+.sheet-header h2 {
+  font-family: 'Archivo Black', 'Arial Black', Impact, system-ui, sans-serif;
+  font-weight: 400;
+  letter-spacing: 0.01em;
+  text-transform: uppercase;
+}
+/* Mixer: Deck/Sirenes/Biblioteca só ícones. */
+.mixer-parts button {
+  display: grid;
+  place-items: center;
+  padding: 10px 6px;
+}
+/* Biblioteca sem Minhas: 3 abas ocupam a largura toda. */
+.library-tabs button {
+  flex: 1;
+}
+/* Bolinha online estável: aparece/some suave, sem piscar. */
+.online-dot {
+  transition: opacity 0.35s ease;
+}
+/* Tiles claros do OSM no tema escuro viram mapa escuro (sem chave). */
+html[data-theme='dark'] .leaflet-tile.zd-tiles-light {
+  filter: invert(92%) hue-rotate(185deg) brightness(0.92) contrast(0.9) saturate(0.55);
+}
+/* Preview da tune: barra de progresso e play clicável. */
+.tune-preview-bar span {
+  background: var(--yellow, #f5c518);
+  transition: width 0.25s linear;
+}
+button.tune-preview-play {
+  cursor: pointer;
+  flex: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .online-dot,
+  .tune-preview-bar span {
+    transition: none;
+  }
 }
