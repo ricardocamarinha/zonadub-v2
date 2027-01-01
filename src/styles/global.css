@@ -236,10 +236,33 @@ p {
   padding: 8px 10px;
   /* Quadrado com bordas levemente arredondadas (não é mais pill). */
   border-radius: 18px;
-  background: var(--nav);
+  /* Degradê reggae se mexendo de leve, tingido sobre a superfície
+     do tema para os ícones continuarem legíveis nos dois temas. */
+  background: linear-gradient(
+    100deg,
+    color-mix(in srgb, var(--green) 30%, var(--surface)),
+    color-mix(in srgb, var(--yellow) 30%, var(--surface)) 35%,
+    color-mix(in srgb, var(--red) 28%, var(--surface)) 65%,
+    color-mix(in srgb, var(--green) 30%, var(--surface))
+  );
+  background-size: 220% 220%;
+  animation: bottom-nav-drift 14s ease-in-out infinite alternate;
   backdrop-filter: blur(16px);
   border: 1px solid var(--border);
   box-shadow: var(--shadow);
+}
+@keyframes bottom-nav-drift {
+  from {
+    background-position: 0% 50%;
+  }
+  to {
+    background-position: 100% 50%;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .bottom-nav {
+    animation: none;
+  }
 }
 .bottom-nav-item {
   width: 52px;
@@ -252,7 +275,7 @@ p {
 }
 .bottom-nav-item.is-active {
   color: var(--text);
-  background: var(--surface-2);
+  background: color-mix(in srgb, var(--text) 16%, transparent);
 }
 .badge--nav {
   position: absolute;

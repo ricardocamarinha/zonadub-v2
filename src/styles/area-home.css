@@ -71,17 +71,9 @@ nav.bottom-nav .bottom-nav-item:focus-visible {
   /* Respiro igual dos dois lados: texto centrado de verdade no retângulo. */
   padding: 10px 56px;
   border-radius: 18px;
-  border: 1px solid color-mix(in srgb, var(--yellow) 35%, var(--border));
-  /* Fundo reggae se mexendo de leve: gradiente largo deslizando devagar. */
-  background: linear-gradient(
-    100deg,
-    color-mix(in srgb, var(--green) 26%, var(--surface)),
-    color-mix(in srgb, var(--yellow) 26%, var(--surface)) 35%,
-    color-mix(in srgb, var(--red) 24%, var(--surface)) 65%,
-    color-mix(in srgb, var(--green) 26%, var(--surface))
-  );
-  background-size: 220% 220%;
-  animation: flyer-empty-drift 14s ease-in-out infinite alternate;
+  border: 1px solid color-mix(in srgb, var(--green) 28%, transparent);
+  /* Só paleta verde, bem transparente e estática. */
+  background: color-mix(in srgb, var(--green) 10%, transparent);
   color: var(--text);
 }
 .page--home .flyer-zone-empty-text {
@@ -140,9 +132,8 @@ nav.bottom-nav .bottom-nav-item:focus-visible {
   width: 36px;
   height: 36px;
   padding: 0;
-  /* Bordas arredondadas ao redor do "+". */
-  border: 2px solid color-mix(in srgb, var(--text) 55%, transparent);
-  border-radius: 12px;
+  /* Só o ícone: sem borda e sem fundo. */
+  border: 0;
   background: none;
   color: inherit;
   cursor: pointer;
@@ -157,20 +148,6 @@ nav.bottom-nav .bottom-nav-item:focus-visible {
   outline-offset: 2px;
   border-radius: 12px;
 }
-@keyframes flyer-empty-drift {
-  from {
-    background-position: 0% 50%;
-  }
-  to {
-    background-position: 100% 50%;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .page--home .flyer-zone-empty {
-    animation: none;
-  }
-}
-
 /* ---------- Pesquisa: recentes são itens, estilo Instagram ---------- */
 .search-dropdown .recent-row {
   display: flex;
