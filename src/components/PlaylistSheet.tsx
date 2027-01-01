@@ -15,6 +15,7 @@ export function AddToPlaylistSheet() {
     addTuneToPlaylist,
     createPlaylist,
     showToast,
+    setPublishing,
   } = useApp();
   const [creating, setCreating] = useState(false);
   const [name, setName] = useState('');
@@ -37,14 +38,18 @@ export function AddToPlaylistSheet() {
     setSaving(true);
     try {
       // Capa sobe pelo Cloudinary.
+      if (coverFile) setPublishing({ label: 'Enviando capa', percent: 0 });
       const coverUrl = coverFile
-        ? await uploadOrDataUrl(me?.uid, 'photos', coverFile, true)
+        ? await uploadOrDataUrl(me?.uid, 'photos', coverFile, true, (percent) =>
+            setPublishing({ label: 'Enviando capa', percent }),
+          )
         : undefined;
       createPlaylist(name, coverUrl, playlistTune);
       close();
     } catch {
       showToast('Não consegui enviar a capa. Tenta de novo.');
     } finally {
+      setPublishing(null);
       savingRef.current = false;
       setSaving(false);
     }

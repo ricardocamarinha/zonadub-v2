@@ -125,7 +125,7 @@ export function TuneMiniPlayer({ tune }: { tune: Tune }) {
       <div className="tune-player-actions">
         <button
           type="button"
-          className="round-btn round-btn--accent"
+          className="round-btn round-btn--accent tune-play-btn"
           onClick={toggle}
           aria-label={playing ? `Pausar ${tune.title}` : `Tocar ${tune.title}`}
         >
@@ -170,6 +170,7 @@ export const PostCard = memo(function PostCard({
     editPost,
     showToast,
     setPlaylistTune,
+    setPublishing,
     onlineUids,
   } = useApp();
   const [commentsOpen, setCommentsOpen] = useState(false);
@@ -393,6 +394,9 @@ export const PostCard = memo(function PostCard({
         )}
       </header>
 
+      {/* Legenda acima do conteúdo, logo abaixo de foto/nome. */}
+      {post.text && <p className="post-text">{post.text}</p>}
+
       {post.kind === 'photo' &&
         (post.mediaUrl ? (
           <img loading="lazy" decoding="async"
@@ -459,8 +463,6 @@ export const PostCard = memo(function PostCard({
         </div>
       )}
 
-      {post.text && <p className="post-text">{post.text}</p>}
-
       <div className="post-actions">
         <button
           type="button"
@@ -526,8 +528,11 @@ export const PostCard = memo(function PostCard({
               }
               setEditSaving(true);
               try {
+                if (editCover) setPublishing({ label: 'Enviando capa', percent: 0 });
                 const tuneCoverUrl = editCover
-                  ? await uploadMedia(me.uid, 'photos', editCover.file, true)
+                  ? await uploadMedia(me.uid, 'photos', editCover.file, true, (percent) =>
+                      setPublishing({ label: 'Enviando capa', percent }),
+                    )
                   : undefined;
                 editPost(post.id, { text: editText.trim(), tuneCoverUrl });
                 if (editCover) URL.revokeObjectURL(editCover.url);
@@ -539,6 +544,7 @@ export const PostCard = memo(function PostCard({
                   error instanceof Error ? error.message : 'Não consegui salvar a edição.',
                 );
               } finally {
+                setPublishing(null);
                 setEditSaving(false);
               }
             }}
