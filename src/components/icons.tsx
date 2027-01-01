@@ -103,6 +103,18 @@ export const GridIcon = base(
     <rect x="14" y="14" width="7" height="7" rx="1.5" />
   </>,
 );
+export const PinIcon = base(
+  <>
+    <path d="M12 17v5" />
+    <path d="M9 3h6l1 7 3 3H5l3-3 1-7Z" />
+  </>,
+);
+export const ReplyIcon = base(
+  <>
+    <path d="m9 17-5-5 5-5" />
+    <path d="M4 12h10a6 6 0 0 1 6 6v1" />
+  </>,
+);
 export const BookmarkIcon = base(<path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2Z" />);
 
 /** Estrela de local favorito: vazada ou preenchida quando favoritado. */
