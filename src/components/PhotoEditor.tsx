@@ -51,7 +51,7 @@ export function PhotoCameraButton({
         onClick();
       }}
     >
-      <CameraIcon size={small ? 13 : 16} />
+      <CameraIcon size={small ? 11 : 13} />
     </button>
   );
 }
