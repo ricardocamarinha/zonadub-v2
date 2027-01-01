@@ -302,7 +302,7 @@ function StatsView({ user, onBack }: { user: UserProfile; onBack: () => void }) 
  * pendente — com Seguir direto no card.
  */
 function SuggestedPeople({ inPage = false }: { inPage?: boolean }) {
-  const { me, users, following, followRequested, blocked, toggleFollow, openProfile } = useApp();
+  const { me, users, following, followRequested, blocked, toggleFollow, openProfile, onlineUids } = useApp();
   const [dismissed, setDismissed] = useState<Set<string>>(new Set());
   if (!me) return null;
   const suggested = Object.values(users)
@@ -346,6 +346,7 @@ function SuggestedPeople({ inPage = false }: { inPage?: boolean }) {
                 hue={u.bannerHue}
                 photoUrl={u.photoUrl || undefined}
                 size={56}
+                online={onlineUids.has(u.uid)}
               />
               <span className="suggest-card-name">{u.name}</span>
               <span className="suggest-card-sub">@{u.username}</span>
@@ -393,6 +394,7 @@ export function ProfilePage({ viewingUid }: { viewingUid?: string }) {
     showToast,
     savedTunes,
     likedTunes,
+    onlineUids,
   } = useApp();
   const [view, setView] = useState<ProfileView>('main');
   const [postTab, setPostTab] = useState<'posts' | 'reposts' | 'saved'>('posts');
@@ -1002,7 +1004,7 @@ export function ProfilePage({ viewingUid }: { viewingUid?: string }) {
         <h1 className="page-title">{view === 'followers' ? 'Seguidores' : 'Seguindo'}</h1>
         {list.map((u) => (
           <button key={u.uid} type="button" className="list-row" onClick={() => openProfile(u.uid)}>
-            <Avatar name={u.name} hue={u.bannerHue} photoUrl={u.photoUrl || undefined} size={42} />
+            <Avatar name={u.name} hue={u.bannerHue} photoUrl={u.photoUrl || undefined} size={42} online={onlineUids.has(u.uid)} />
             <span className="list-row-main">
               <strong>{u.name}</strong>
               <small>@{u.username}</small>
@@ -1099,6 +1101,7 @@ export function ProfilePage({ viewingUid }: { viewingUid?: string }) {
             hue={user.bannerHue}
             photoUrl={effectivePhotoUrl || undefined}
             size={84}
+            online={onlineUids.has(user.uid)}
             onClick={() => (isMe ? setPhotoSheet('photoUrl') : setPhotoViewerOpen(true))}
             label={isMe ? 'Alterar foto de perfil' : `Ver foto de ${user.name}`}
           />
