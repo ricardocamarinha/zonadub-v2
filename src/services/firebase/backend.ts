@@ -64,6 +64,8 @@ export interface BackendState {
   flyers: Flyer[];
   venues: Venue[];
   coletivos: Coletivo[];
+  /** Uids com presença online agora (bolinha verde nas fotos). */
+  onlineUids: Set<string>;
   conversations: Conversation[];
   notifications: AppNotification[];
   following: Set<string>;
@@ -135,6 +137,7 @@ export function subscribeBackend(
     flyers: [],
     venues: [],
     coletivos: [],
+    onlineUids: new Set(),
     conversations: [],
     notifications: [],
     following: new Set(),
@@ -186,6 +189,7 @@ export function subscribeBackend(
         if (!author?.isPrivate) return true;
         return p.authorUid === meUid || state.following.has(p.authorUid);
       });
+    state.onlineUids = new Set(onlineUids);
     state.coletivos = rawColetivos.map((c) => ({
       ...c,
       onlineUids: c.memberUids.filter((uid) => onlineUids.has(uid)),
