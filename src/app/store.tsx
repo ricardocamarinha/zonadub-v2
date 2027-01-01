@@ -91,6 +91,12 @@ interface AppStore {
   setLocationSharing: (v: boolean) => void;
   toast: string | null;
   showToast: (msg: string) => void;
+  /**
+   * Publicação em segundo plano: a folha de criar fecha na hora e a
+   * barrinha abaixo do header mostra compressão/upload até postar.
+   */
+  publishing: { label: string; percent: number } | null;
+  setPublishing: (v: { label: string; percent: number } | null) => void;
   // navegação interna
   profileUid: string | null;
   openProfile: (uid: string | null) => void;
@@ -136,6 +142,8 @@ interface AppStore {
   addPost: (post: Post) => void;
   /** Exclui publicação própria de verdade (some do feed e do servidor). */
   deletePost: (postId: string) => void;
+  /** Edita publicação própria: legenda e, na tune, a capa. */
+  editPost: (postId: string, patch: { text: string; tuneCoverUrl?: string }) => void;
   addFlyer: (flyer: Flyer) => void;
   addColetivo: (coletivo: Coletivo) => void;
   toggleJoinColetivo: (id: string) => void;
@@ -249,6 +257,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [hiddenFrom, setHiddenFrom] = useState<Set<string>>(new Set());
   const [locationSharing, setLocationSharing] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  const [publishing, setPublishing] = useState<{ label: string; percent: number } | null>(null);
   const toastTimer = useRef<number | null>(null);
   const viewedVideoIds = useRef<Set<string>>(new Set());
   // Idempotência de publicação: id já enviado nesta sessão não publica de
@@ -564,6 +573,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setLocationSharing,
       toast,
       showToast,
+      publishing,
+      setPublishing,
       profileUid,
       openProfile: (uid) => {
         if (uid && meUid && uid !== meUid) {
@@ -761,6 +772,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
         );
         backend((m) => m.deletePostDoc(meUid, target));
         showToast('Publicação excluída');
+      },
+      editPost: (postId, patch) => {
+        const target = posts.find((p) => p.id === postId);
+        if (!target || !meUid || target.authorUid !== meUid) return;
+        const tune =
+          target.tune && patch.tuneCoverUrl
+            ? { ...target.tune, coverUrl: patch.tuneCoverUrl }
+            : target.tune;
+        patchPost(postId, (p) => ({ ...p, text: patch.text, tune }));
+        backend((m) => m.updatePostDoc(postId, { text: patch.text, tune }));
       },
       addFlyer: (flyer) => {
         if (!claimSubmit(flyer.id)) return;
@@ -1318,6 +1339,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       locationSharing,
       toast,
       showToast,
+      publishing,
+      setPublishing,
       profileUid,
       coletivoId,
       conversationId,

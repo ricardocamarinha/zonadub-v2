@@ -2,6 +2,7 @@ import { Suspense, lazy, useEffect, useRef, useState, type ComponentType } from 
 import { BottomNav } from '../components/BottomNav';
 import { Header } from '../components/Header';
 import { LibraryPlayerBar } from '../components/LibraryPlayer';
+import { UploadProgress } from '../components/UploadProgress';
 import { HomePage } from '../features/home/HomePage';
 import { useSkeleton } from '../hooks/useSkeleton';
 import { BOOT_DATA_TIMEOUT_MS, bootFinished, bootProgress } from '../lib/bootGate';
@@ -170,6 +171,7 @@ export function App() {
     playlistTune,
     authStatus,
     dataReady,
+    publishing,
   } = useApp();
   const loading = useSkeleton(tab);
 
@@ -226,6 +228,12 @@ export function App() {
     <div className="app-shell">
       <Header />
       <LibraryPlayerBar />
+      {/* Publicando em segundo plano: folha fechou, barrinha abaixo do header. */}
+      {publishing && (
+        <div className="publish-bar" role="status" aria-live="polite">
+          <UploadProgress label={publishing.label} percent={publishing.percent} />
+        </div>
+      )}
       <main className="app-main">
         <div
           key={profileUid ? `profile-${profileUid}` : tab}
