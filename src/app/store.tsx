@@ -190,9 +190,6 @@ interface AppStore {
   earnCredits: (amount: number) => void;
   spendCredits: (amount: number) => boolean;
   markNotificationsRead: () => void;
-  /** Tunes importadas do celular (aba Minhas), persistidas por usuário. */
-  importedTunes: Tune[];
-  addImportedTune: (tune: Tune) => void;
   /** Sirenes importadas do celular, persistidas por usuário no modo real. */
   customSirens: { id: string; name: string; audioUrl: string; kind?: 'siren' | 'sample' }[];
   addCustomSiren: (siren: {
@@ -244,7 +241,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [initialNavigation] = useState(loadLastNavigation);
   const [tab, setTabState] = useState<Tab>(initialNavigation.tab);
   const [mixerPart, setMixerPart] = useState<MixerPart>(initialNavigation.mixerPart);
-  const [importedTunes, setImportedTunes] = useState<Tune[]>([]);
   const [theme, setTheme] = useState<Theme>('dark');
   // Estado inicial vazio real: tudo só aparece quando o backend emite.
   const [authStatus, setAuthStatus] = useState<AuthStatus>(CONFIGURED ? 'loading' : 'unconfigured');
@@ -334,20 +330,18 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const backend = useCallback(
     (fn: (m: typeof import('../services/firebase/backend')) => Promise<unknown>) => {
       if (!CONFIGURED) return;
-      void import('../services/firebase/backend')
-        .then(fn)
-        .catch((err: unknown) => {
-          const code = (err as { code?: string })?.code ?? '';
-          // Sem conexão a escrita fica na fila do cache persistente e
-          // sincroniza sozinha: não é erro para mostrar. Só permissão
-          // (acionável) e falha inesperada viram aviso.
-          if (code.includes('unavailable') || code.includes('network')) return;
-          showToast(
-            code.includes('permission-denied')
-              ? 'O servidor recusou essa ação (permissão). Avisa o ZonaDub.'
-              : 'Não deu para salvar agora. Tenta de novo.',
-          );
-        });
+      void import('../services/firebase/backend').then(fn).catch((err: unknown) => {
+        const code = (err as { code?: string })?.code ?? '';
+        // Sem conexão a escrita fica na fila do cache persistente e
+        // sincroniza sozinha: não é erro para mostrar. Só permissão
+        // (acionável) e falha inesperada viram aviso.
+        if (code.includes('unavailable') || code.includes('network')) return;
+        showToast(
+          code.includes('permission-denied')
+            ? 'O servidor recusou essa ação (permissão). Avisa o ZonaDub.'
+            : 'Não deu para salvar agora. Tenta de novo.',
+        );
+      });
     },
     [showToast],
   );
@@ -363,7 +357,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setBlocked(new Set());
     setHiddenFrom(new Set());
     setSavedPlaylistIds(new Set());
-    setImportedTunes([]);
     setCustomSirens([]);
   }, []);
 
@@ -452,7 +445,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
               setHiddenFrom(state.hiddenFrom);
               setPlaylists(state.playlists);
               setSavedPlaylistIds(state.savedPlaylistIds);
-              setImportedTunes(state.importedTunes);
               setCustomSirens(state.customSirens);
               if (state.initialLoaded) setDataReady(true);
               if (uid && state.usersLoaded) {
@@ -778,7 +770,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
         setPosts((prev) => prev.filter((p) => p.id !== postId));
         setUsers((prev) =>
           prev[meUid]
-            ? { ...prev, [meUid]: { ...prev[meUid], postsCount: Math.max(0, prev[meUid].postsCount - 1) } }
+            ? {
+                ...prev,
+                [meUid]: { ...prev[meUid], postsCount: Math.max(0, prev[meUid].postsCount - 1) },
+              }
             : prev,
         );
         backend((m) => m.deletePostDoc(meUid, target));
@@ -1268,14 +1263,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
         setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
         if (meUid) backend((m) => m.markAllNotificationsRead(meUid));
       },
-      importedTunes,
-      addImportedTune: (tune) => {
-        if (!claimSubmit(tune.id)) return;
-        setImportedTunes((prev) =>
-          prev.some((t) => t.id === tune.id) ? prev : [tune, ...prev],
-        );
-        if (meUid) backend((m) => m.saveImportedTune(meUid, tune));
-      },
       customSirens,
       addCustomSiren: (siren) => {
         setCustomSirens((prev) => [siren, ...prev.filter((x) => x.id !== siren.id)]);
@@ -1311,9 +1298,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
             if (meUid) backend((m) => m.saveCustomSiren(meUid, siren));
             showToast(`${kind === 'sample' ? 'Sample' : 'Sirene'} “${name}” adicionado!`);
           } catch (error) {
-            showToast(
-              error instanceof Error ? error.message : `Não consegui enviar o ${label}.`,
-            );
+            showToast(error instanceof Error ? error.message : `Não consegui enviar o ${label}.`);
           } finally {
             setPublishing(null);
           }
@@ -1361,7 +1346,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
       tab,
       setTab,
       mixerPart,
-      importedTunes,
       theme,
       toggleTheme,
       authStatus,
