@@ -9,6 +9,18 @@ describe('sanitize', () => {
   });
 });
 
+describe('sanitize sentinelas', () => {
+  it('preserva objetos não-planos (serverTimestamp/increment) e Date', () => {
+    class Sentinel { _methodName = 'serverTimestamp'; }
+    const sentinel = new Sentinel();
+    const date = new Date(0);
+    const out = sanitize({ createdAt: sentinel, when: date, list: [sentinel] });
+    expect(out.createdAt).toBe(sentinel);
+    expect(out.when).toBe(date);
+    expect(out.list[0]).toBe(sentinel);
+  });
+});
+
 describe('conversationIdFor', () => {
   it('é determinístico independente da ordem', () => {
     expect(conversationIdFor('b', 'a')).toBe(conversationIdFor('a', 'b'));

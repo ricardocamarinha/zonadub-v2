@@ -6,7 +6,14 @@ import {
   setPersistence,
   type Auth,
 } from 'firebase/auth';
-import { connectFirestoreEmulator, getFirestore, type Firestore } from 'firebase/firestore';
+import {
+  connectFirestoreEmulator,
+  getFirestore,
+  initializeFirestore,
+  persistentLocalCache,
+  persistentMultipleTabManager,
+  type Firestore,
+} from 'firebase/firestore';
 import { connectStorageEmulator, getStorage, type FirebaseStorage } from 'firebase/storage';
 
 /**
@@ -38,7 +45,16 @@ if (isFirebaseConfigured) {
   // Sessão persistida no aparelho: recarregar/voltar mantém o login.
   // (Já é o padrão web; explícito para não depender do padrão do SDK.)
   void setPersistence(auth, browserLocalPersistence).catch(() => undefined);
-  db = getFirestore(app);
+  // Cache persistente: escrita feita com rede/VPN falhando fica na fila do
+  // aparelho, sobrevive a fechar/recarregar e sincroniza quando a conexão
+  // volta — sem isso a ação sumia ao atualizar a página.
+  try {
+    db = initializeFirestore(app, {
+      localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }),
+    });
+  } catch {
+    db = getFirestore(app);
+  }
   storage = getStorage(app);
   // Teste local com emuladores: VITE_FIREBASE_EMULATOR=1 (nunca em produção).
   if (env.VITE_FIREBASE_EMULATOR === '1') {

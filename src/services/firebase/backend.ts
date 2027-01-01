@@ -83,10 +83,32 @@ function requireDb() {
   return db;
 }
 
+/**
+ * Escrita secundária (contador denormalizado, notificação): nunca derruba
+ * a ação principal. Antes tudo ia num batch atômico — se a regra recusasse
+ * o contador, seguir/curtir/comentar/postar inteiro era recusado junto e
+ * a ação "não funcionava" (otimista revertia no snapshot).
+ */
+async function bestEffort(fn: () => Promise<unknown>): Promise<void> {
+  try {
+    await fn();
+  } catch {
+    /* contador/notificação é secundário; a ação principal já gravou */
+  }
+}
+
 /** Firestore rejeita undefined: remove recursivamente antes de gravar. */
 export function sanitize<T>(value: T): T {
   if (Array.isArray(value)) return value.map((v) => sanitize(v)) as T;
-  if (value && typeof value === 'object') {
+  // Só objetos planos são recursados: sentinelas do Firestore
+  // (serverTimestamp/increment/arrayUnion) e Date passam intactos —
+  // recursar neles destruía o valor e a escrita ia errada/recusada.
+  if (
+    value &&
+    typeof value === 'object' &&
+    (Object.getPrototypeOf(value) === Object.prototype ||
+      Object.getPrototypeOf(value) === null)
+  ) {
     const out: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
       if (v !== undefined) out[k] = sanitize(v);
@@ -416,9 +438,11 @@ export async function notify(
 ): Promise<void> {
   if (recipientUid === actorUid) return;
   const firestore = requireDb();
-  await addDoc(
+  await bestEffort(() =>
+    addDoc(
     collection(firestore, 'users', recipientUid, 'notifications'),
-    sanitize({ kind, text, read: false, actorUid, ...extra, createdAt: serverTimestamp() }),
+      sanitize({ kind, text, read: false, actorUid, ...extra, createdAt: serverTimestamp() }),
+    ),
   );
 }
 
@@ -457,15 +481,18 @@ export async function setFollowing(
   if (follow) {
     batch.set(followingRef, { createdAt: serverTimestamp() });
     batch.set(followerRef, { createdAt: serverTimestamp() });
-    batch.update(doc(firestore, 'users', meUid), { following: increment(1) });
-    batch.update(doc(firestore, 'users', targetUid), { followers: increment(1) });
   } else {
     batch.delete(followingRef);
     batch.delete(followerRef);
-    batch.update(doc(firestore, 'users', meUid), { following: increment(-1) });
-    batch.update(doc(firestore, 'users', targetUid), { followers: increment(-1) });
   }
   await batch.commit();
+  const delta = follow ? 1 : -1;
+  await bestEffort(() =>
+    updateDoc(doc(firestore, 'users', meUid), { following: increment(delta) }),
+  );
+  await bestEffort(() =>
+    updateDoc(doc(firestore, 'users', targetUid), { followers: increment(delta) }),
+  );
   if (follow) await notify(targetUid, meUid, 'follow', `${myName} começou a te seguir`);
 }
 
@@ -515,13 +542,13 @@ function postDocData(post: Post): Record<string, unknown> {
 
 export async function createPostDoc(post: Post): Promise<void> {
   const firestore = requireDb();
-  const batch = writeBatch(firestore);
-  batch.set(doc(firestore, 'posts', post.id), {
+  await setDoc(doc(firestore, 'posts', post.id), {
     ...postDocData(post),
     createdAt: serverTimestamp(),
   });
-  batch.update(doc(firestore, 'users', post.authorUid), { postsCount: increment(1) });
-  await batch.commit();
+  await bestEffort(() =>
+    updateDoc(doc(firestore, 'users', post.authorUid), { postsCount: increment(1) }),
+  );
 }
 
 async function togglePostRelation(
@@ -532,14 +559,14 @@ async function togglePostRelation(
   counter?: 'likeCount' | 'repostCount',
 ): Promise<void> {
   const firestore = requireDb();
-  const batch = writeBatch(firestore);
   const ref = doc(firestore, 'users', meUid, name, post.id);
-  if (on) batch.set(ref, { createdAt: serverTimestamp() });
-  else batch.delete(ref);
+  if (on) await setDoc(ref, { createdAt: serverTimestamp() });
+  else await deleteDoc(ref);
   if (counter) {
-    batch.update(doc(firestore, 'posts', post.id), { [counter]: increment(on ? 1 : -1) });
+    await bestEffort(() =>
+      updateDoc(doc(firestore, 'posts', post.id), { [counter]: increment(on ? 1 : -1) }),
+    );
   }
-  await batch.commit();
 }
 
 export async function toggleLikeDoc(meUid: string, post: Post, myName: string): Promise<void> {
@@ -571,16 +598,16 @@ export async function addCommentDoc(
   myName: string,
 ): Promise<void> {
   const firestore = requireDb();
-  const batch = writeBatch(firestore);
   const ref = doc(collection(firestore, 'posts', post.id, 'comments'));
-  batch.set(ref, {
+  await setDoc(ref, {
     postId: post.id,
     authorUid: meUid,
     text,
     createdAt: serverTimestamp(),
   });
-  batch.update(doc(firestore, 'posts', post.id), { commentCount: increment(1) });
-  await batch.commit();
+  await bestEffort(() =>
+    updateDoc(doc(firestore, 'posts', post.id), { commentCount: increment(1) }),
+  );
   await notify(post.authorUid, meUid, 'comment', `${myName} comentou no seu post`, {
     postId: post.id,
   });
