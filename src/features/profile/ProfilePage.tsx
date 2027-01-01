@@ -3,6 +3,9 @@ import { useApp } from '../../app/store';
 import { Avatar, ColetivoAvatar } from '../../components/Avatar';
 import {
   BanIcon,
+  BookmarkIcon,
+  GridIcon,
+  RepostIcon,
   CameraIcon,
   ChartIcon,
   CheckIcon,
@@ -1242,29 +1245,32 @@ export function ProfilePage({ viewingUid }: { viewingUid?: string }) {
               type="button"
               role="tab"
               aria-selected={postTab === 'posts'}
+              aria-label="Posts"
               className={postTab === 'posts' ? 'is-active' : ''}
               onClick={() => setPostTab('posts')}
             >
-              Posts
+              <GridIcon size={24} />
             </button>
             <button
               type="button"
               role="tab"
               aria-selected={postTab === 'reposts'}
+              aria-label="Reposts"
               className={postTab === 'reposts' ? 'is-active' : ''}
               onClick={() => setPostTab('reposts')}
             >
-              Reposts
+              <RepostIcon size={24} />
             </button>
             {isMe && (
               <button
                 type="button"
                 role="tab"
                 aria-selected={postTab === 'saved'}
+              aria-label="Salvos"
                 className={postTab === 'saved' ? 'is-active' : ''}
                 onClick={() => setPostTab('saved')}
               >
-                Salvos
+                <BookmarkIcon size={24} />
               </button>
             )}
           </div>
