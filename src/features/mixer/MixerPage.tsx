@@ -186,7 +186,7 @@ function Deck({
         </button>
         <button
           type="button"
-          className="round-btn round-btn--big round-btn--accent"
+          className="round-btn round-btn--big round-btn--accent play-btn"
           onClick={togglePlay}
           disabled={!tune}
           aria-label={playing ? `Pausar Deck ${label}` : `Tocar Deck ${label}`}
@@ -611,6 +611,8 @@ export default function MixerPage() {
     deletePlaylist,
     toggleSavePlaylist,
     setSendTarget,
+    posts,
+    toggleSave,
   } = useApp();
   const libraryPlayer = useLibraryPlayer();
   const [deckA, setDeckA] = useState<Tune | null>(null);
@@ -932,20 +934,41 @@ export default function MixerPage() {
               </span>
             </button>
             <div className="library-row-actions">
-            <button
-              type="button"
-              className="btn btn--small btn--ghost"
-              onClick={() => loadOnDeck('A', tune)}
-            >
-              Carregar no A
-            </button>
-            <button
-              type="button"
-              className="btn btn--small btn--ghost"
-              onClick={() => loadOnDeck('B', tune)}
-            >
-              Carregar no B
-            </button>
+            {libraryTab === 'saved' && (
+              <>
+                <button
+                  type="button"
+                  className="btn btn--small btn--ghost"
+                  onClick={() => loadOnDeck('A', tune)}
+                >
+                  Carregar no A
+                </button>
+                <button
+                  type="button"
+                  className="btn btn--small btn--ghost"
+                  onClick={() => loadOnDeck('B', tune)}
+                >
+                  Carregar no B
+                </button>
+              </>
+            )}
+            {libraryTab === 'foryou' &&
+              (() => {
+                const tunePost = posts.find((post) => post.tune?.id === tune.id);
+                if (!tunePost) return null;
+                const saved = Boolean(tunePost.savedByMe);
+                return (
+                  <button
+                    type="button"
+                    className={`icon-btn library-row-save${saved ? ' is-saved' : ''}`}
+                    aria-pressed={saved}
+                    aria-label={saved ? `Remover ${tune.title} das salvas` : `Salvar ${tune.title}`}
+                    onClick={() => toggleSave(tunePost.id)}
+                  >
+                    <BookmarkIcon size={18} />
+                  </button>
+                );
+              })()}
             <button
               type="button"
               className="icon-btn tune-menu-btn"
