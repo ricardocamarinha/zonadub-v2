@@ -130,6 +130,8 @@ interface AppStore {
   toggleSave: (postId: string) => void;
   addComment: (postId: string, text: string) => void;
   addPost: (post: Post) => void;
+  /** Exclui publicação própria de verdade (some do feed e do servidor). */
+  deletePost: (postId: string) => void;
   addFlyer: (flyer: Flyer) => void;
   addColetivo: (coletivo: Coletivo) => void;
   toggleJoinColetivo: (id: string) => void;
@@ -185,7 +187,7 @@ interface AppStore {
   removeCustomSiren: (id: string) => void;
   savedTunes: Tune[];
   likedTunes: Tune[];
-  /** Tunes recomendadas ("Para você" do Mixer): postadas no feed por outras pessoas. */
+  /** "Para você": toda tune postada entra na lista de recomendação. */
   recommendedTunes: Tune[];
   /** Conta 1 visualização do vídeo por sessão (dono assistindo não conta). */
   registerVideoView: (postId: string) => void;
@@ -196,9 +198,18 @@ interface AppStore {
 const StoreContext = createContext<AppStore | null>(null);
 
 let idCounter = 1000;
+/**
+ * Id único também entre sessões (contador sozinho repetia post-1001 a cada
+ * recarregar e o setDoc sobrescrevia o post antigo). O mesmo id é a chave
+ * de idempotência: publicar duas vezes com ele não duplica.
+ */
 export function nextId(prefix: string): string {
   idCounter += 1;
-  return `${prefix}-${idCounter}`;
+  const random =
+    typeof crypto !== 'undefined' && 'randomUUID' in crypto
+      ? crypto.randomUUID().slice(0, 8)
+      : Math.random().toString(36).slice(2, 10);
+  return `${prefix}-${Date.now().toString(36)}-${idCounter}-${random}`;
 }
 
 /** Sem Firebase configurado não há dados nem login: só tela de indisponível. */
@@ -236,6 +247,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [toast, setToast] = useState<string | null>(null);
   const toastTimer = useRef<number | null>(null);
   const viewedVideoIds = useRef<Set<string>>(new Set());
+  // Idempotência de publicação: id já enviado nesta sessão não publica de
+  // novo, mesmo com toque repetido (o botão também trava na folha).
+  const submittedIdsRef = useRef<Set<string>>(new Set());
+  const claimSubmit = (id: string): boolean => {
+    if (submittedIdsRef.current.has(id)) return false;
+    submittedIdsRef.current.add(id);
+    return true;
+  };
   // Perfil recém-criado/login nesta sessão: sobrevive aos emits do backend
   // até o snapshot de users trazer o doc (senão volta pro login sem refresh).
   const localProfileRef = useRef<UserProfile | null>(null);
@@ -345,8 +364,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
       if (!authResolvedRef.current) setAuthStatus('error');
     }, 15000);
     void (async () => {
-      const authMod = await import('../services/firebase/auth');
-      const backendMod = await import('../services/firebase/backend');
+      // Auth e backend em paralelo: abertura não espera um baixar pra
+      // começar o outro (chunks do Firebase são o peso da abertura).
+      const [authMod, backendMod] = await Promise.all([
+        import('../services/firebase/auth'),
+        import('../services/firebase/backend'),
+      ]);
       if (cancelled) return;
       unsubAuth = authMod.watchAuth(
         (user) => {
@@ -713,11 +736,25 @@ export function AppProvider({ children }: { children: ReactNode }) {
         if (target && me) backend((m) => m.addCommentDoc(meUid, target, text.trim(), me.name));
       },
       addPost: (post) => {
-        setPosts((prev) => [post, ...prev]);
+        if (!claimSubmit(post.id)) return;
+        setPosts((prev) => (prev.some((p) => p.id === post.id) ? prev : [post, ...prev]));
         backend((m) => m.createPostDoc(post));
       },
+      deletePost: (postId) => {
+        const target = posts.find((p) => p.id === postId);
+        if (!target || !meUid || target.authorUid !== meUid) return;
+        setPosts((prev) => prev.filter((p) => p.id !== postId));
+        setUsers((prev) =>
+          prev[meUid]
+            ? { ...prev, [meUid]: { ...prev[meUid], postsCount: Math.max(0, prev[meUid].postsCount - 1) } }
+            : prev,
+        );
+        backend((m) => m.deletePostDoc(meUid, target));
+        showToast('Publicação excluída');
+      },
       addFlyer: (flyer) => {
-        setFlyers((prev) => [flyer, ...prev]);
+        if (!claimSubmit(flyer.id)) return;
+        setFlyers((prev) => (prev.some((f) => f.id === flyer.id) ? prev : [flyer, ...prev]));
         if (meUid) backend((m) => m.createFlyerDoc(flyer, meUid));
       },
       addColetivo: (coletivo) => {
@@ -726,7 +763,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
           showToast('Você já tem um coletivo');
           return;
         }
-        setColetivos((prev) => [coletivo, ...prev]);
+        if (!claimSubmit(coletivo.id)) return;
+        setColetivos((prev) =>
+          prev.some((c) => c.id === coletivo.id) ? prev : [coletivo, ...prev],
+        );
         backend((m) => m.createColetivoDoc(coletivo));
       },
       toggleJoinColetivo: (id) => {
@@ -900,37 +940,24 @@ export function AppProvider({ children }: { children: ReactNode }) {
       sendPostToColetivo: (postId, targetColetivoId) => {
         const original = posts.find((p) => p.id === postId);
         if (!original || !meUid) return;
-        setPosts((prev) => [
-          {
-            ...original,
-            id: nextId('post'),
-            authorUid: meUid,
-            coletivoId: targetColetivoId,
-            createdLabel: 'agora',
-            sentToColetivo: true,
-            comments: [],
-            likeCount: 0,
-            likedByMe: false,
-            repostCount: 0,
-            repostedByMe: false,
-          },
-          ...prev,
-        ]);
-        backend((m) =>
-          m.createPostDoc({
-            ...original,
-            id: nextId('post'),
-            authorUid: meUid,
-            coletivoId: targetColetivoId,
-            createdLabel: 'agora',
-            sentToColetivo: true,
-            comments: [],
-            likeCount: 0,
-            likedByMe: false,
-            repostCount: 0,
-            repostedByMe: false,
-          }),
-        );
+        // Um id só (otimista = servidor): chave de idempotência.
+        const sentPost: Post = {
+          ...original,
+          id: nextId('post'),
+          authorUid: meUid,
+          coletivoId: targetColetivoId,
+          createdLabel: 'agora',
+          sentToColetivo: true,
+          comments: [],
+          likeCount: 0,
+          likedByMe: false,
+          repostCount: 0,
+          repostedByMe: false,
+          savedByMe: false,
+        };
+        if (!claimSubmit(sentPost.id)) return;
+        setPosts((prev) => [sentPost, ...prev]);
+        backend((m) => m.createPostDoc(sentPost));
         showToast('Post enviado para o coletivo');
       },
       sendFlyerToPerson: (flyerId, uid) => {
@@ -949,43 +976,25 @@ export function AppProvider({ children }: { children: ReactNode }) {
       sendFlyerToColetivo: (flyerId, targetColetivoId) => {
         const flyer = flyers.find((f) => f.id === flyerId);
         if (!flyer || !meUid) return;
-        setPosts((prev) => [
-          {
-            id: nextId('post'),
-            authorUid: meUid,
-            kind: 'flyer' as const,
-            text: '',
-            flyer,
-            coletivoId: targetColetivoId,
-            createdLabel: 'agora',
-            likeCount: 0,
-            likedByMe: false,
-            repostCount: 0,
-            repostedByMe: false,
-            savedByMe: false,
-            comments: [],
-            sentToColetivo: true,
-          },
-          ...prev,
-        ]);
-        backend((m) =>
-          m.createPostDoc({
-            id: nextId('post'),
-            authorUid: meUid,
-            kind: 'flyer',
-            text: '',
-            flyer,
-            coletivoId: targetColetivoId,
-            createdLabel: 'agora',
-            likeCount: 0,
-            likedByMe: false,
-            repostCount: 0,
-            repostedByMe: false,
-            savedByMe: false,
-            comments: [],
-            sentToColetivo: true,
-          }),
-        );
+        const sentPost: Post = {
+          id: nextId('post'),
+          authorUid: meUid,
+          kind: 'flyer',
+          text: '',
+          flyer,
+          coletivoId: targetColetivoId,
+          createdLabel: 'agora',
+          likeCount: 0,
+          likedByMe: false,
+          repostCount: 0,
+          repostedByMe: false,
+          savedByMe: false,
+          comments: [],
+          sentToColetivo: true,
+        };
+        if (!claimSubmit(sentPost.id)) return;
+        setPosts((prev) => [sentPost, ...prev]);
+        backend((m) => m.createPostDoc(sentPost));
         showToast('Flyer enviado para o coletivo');
       },
       playlists,
@@ -1062,39 +1071,23 @@ export function AppProvider({ children }: { children: ReactNode }) {
       publishPlaylistToFeed: (playlistId) => {
         const playlist = playlists.find((pl) => pl.id === playlistId);
         if (!playlist || !meUid) return;
-        setPosts((prev) => [
-          {
-            id: nextId('post'),
-            authorUid: meUid,
-            kind: 'playlist' as const,
-            text: '',
-            playlist,
-            createdLabel: 'agora',
-            likeCount: 0,
-            likedByMe: false,
-            repostCount: 0,
-            repostedByMe: false,
-            savedByMe: false,
-            comments: [],
-          },
-          ...prev,
-        ]);
-        backend((m) =>
-          m.createPostDoc({
-            id: nextId('post'),
-            authorUid: meUid,
-            kind: 'playlist',
-            text: '',
-            playlist,
-            createdLabel: 'agora',
-            likeCount: 0,
-            likedByMe: false,
-            repostCount: 0,
-            repostedByMe: false,
-            savedByMe: false,
-            comments: [],
-          }),
-        );
+        const post: Post = {
+          id: nextId('post'),
+          authorUid: meUid,
+          kind: 'playlist',
+          text: '',
+          playlist,
+          createdLabel: 'agora',
+          likeCount: 0,
+          likedByMe: false,
+          repostCount: 0,
+          repostedByMe: false,
+          savedByMe: false,
+          comments: [],
+        };
+        if (!claimSubmit(post.id)) return;
+        setPosts((prev) => [post, ...prev]);
+        backend((m) => m.createPostDoc(post));
         showToast(`Playlist “${playlist.name}” publicada no feed`);
       },
       sendPlaylistToPerson: (playlistId, uid) => {
@@ -1113,43 +1106,25 @@ export function AppProvider({ children }: { children: ReactNode }) {
       sendPlaylistToColetivo: (playlistId, targetColetivoId) => {
         const playlist = playlists.find((pl) => pl.id === playlistId);
         if (!playlist || !meUid) return;
-        setPosts((prev) => [
-          {
-            id: nextId('post'),
-            authorUid: meUid,
-            kind: 'playlist' as const,
-            text: '',
-            playlist,
-            coletivoId: targetColetivoId,
-            createdLabel: 'agora',
-            likeCount: 0,
-            likedByMe: false,
-            repostCount: 0,
-            repostedByMe: false,
-            savedByMe: false,
-            comments: [],
-            sentToColetivo: true,
-          },
-          ...prev,
-        ]);
-        backend((m) =>
-          m.createPostDoc({
-            id: nextId('post'),
-            authorUid: meUid,
-            kind: 'playlist',
-            text: '',
-            playlist,
-            coletivoId: targetColetivoId,
-            createdLabel: 'agora',
-            likeCount: 0,
-            likedByMe: false,
-            repostCount: 0,
-            repostedByMe: false,
-            savedByMe: false,
-            comments: [],
-            sentToColetivo: true,
-          }),
-        );
+        const post: Post = {
+          id: nextId('post'),
+          authorUid: meUid,
+          kind: 'playlist',
+          text: '',
+          playlist,
+          coletivoId: targetColetivoId,
+          createdLabel: 'agora',
+          likeCount: 0,
+          likedByMe: false,
+          repostCount: 0,
+          repostedByMe: false,
+          savedByMe: false,
+          comments: [],
+          sentToColetivo: true,
+        };
+        if (!claimSubmit(post.id)) return;
+        setPosts((prev) => [post, ...prev]);
+        backend((m) => m.createPostDoc(post));
         showToast('Playlist enviada para o coletivo');
       },
       sendChatMessage: (convId, text) => {
@@ -1249,7 +1224,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
       },
       importedTunes,
       addImportedTune: (tune) => {
-        setImportedTunes((prev) => [tune, ...prev]);
+        if (!claimSubmit(tune.id)) return;
+        setImportedTunes((prev) =>
+          prev.some((t) => t.id === tune.id) ? prev : [tune, ...prev],
+        );
         if (meUid) backend((m) => m.saveImportedTune(meUid, tune));
       },
       customSirens,
@@ -1263,12 +1241,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
       },
       savedTunes: posts.filter((p) => p.tune && p.savedByMe).map((p) => p.tune!),
       likedTunes: posts.filter((p) => p.tune && p.likedByMe).map((p) => p.tune!),
-      // "Para você": tunes que outras pessoas postaram no feed, por engajamento
-      // (curtidas + reposts + comentários), sem as próprias nem as já salvas.
+      // "Para você": TODA tune postada entra (própria, salva ou de outra
+      // pessoa), por engajamento (curtidas + reposts + comentários).
       recommendedTunes: [
         ...new Map(
           posts
-            .filter((p) => p.tune && p.authorUid !== meUid && !p.savedByMe)
+            .filter((p) => p.tune)
             .sort(
               (a, b) =>
                 b.likeCount +

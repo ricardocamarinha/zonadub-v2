@@ -147,7 +147,7 @@ function useBootGate(ready: boolean): { booted: boolean; progress: number } {
       if (bootFinished(elapsed, readyAtRef.current)) {
         setProgress(100);
         // Um instante em 100% antes de revelar tudo já carregado.
-        window.setTimeout(() => setBooted(true), 140);
+        window.setTimeout(() => setBooted(true), 60);
         return;
       }
       raf = requestAnimationFrame(tick);

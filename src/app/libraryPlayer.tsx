@@ -10,6 +10,7 @@ import {
 } from 'react';
 import { SynthTunePlayer, claimAudioFocus, registerAudioFocus } from '../lib/audio';
 import { pickNextIndex, type RepeatMode } from '../lib/libraryQueue';
+import { lightAudioUrl } from '../lib/media';
 
 export type { RepeatMode };
 import type { Tune } from '../types';
@@ -109,7 +110,15 @@ export function LibraryPlayerProvider({ children }: { children: ReactNode }) {
     if (tune.audioUrl) {
       const audio = audioRef.current ?? new Audio();
       audioRef.current = audio;
-      audio.src = tune.audioUrl;
+      audio.preload = 'none'; // só baixa quando dá play
+      // Entrega leve (MP3 128k); se falhar, cai pra URL original.
+      audio.src = lightAudioUrl(tune.audioUrl) ?? tune.audioUrl;
+      audio.onerror = () => {
+        if (tune.audioUrl && audio.src !== tune.audioUrl) {
+          audio.src = tune.audioUrl;
+          void audio.play().catch(() => setPlaying(false));
+        }
+      };
       audio.onloadedmetadata = () => {
         if (Number.isFinite(audio.duration) && audio.duration > 0) {
           setDuration(Math.round(audio.duration));
