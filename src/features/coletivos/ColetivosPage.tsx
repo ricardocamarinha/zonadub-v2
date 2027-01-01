@@ -6,6 +6,7 @@ import {
   DotsIcon,
   GearIcon,
   LockIcon,
+  SearchIcon,
   SendIcon,
   XIcon,
 } from '../../components/icons';
@@ -14,6 +15,7 @@ import { PostCard } from '../../components/PostCard';
 import { CreateBar } from '../../components/CreateBar';
 import { PlaylistCard } from '../../components/PlaylistUI';
 import { sortConversationsByLastActivity } from '../../lib/conversations';
+import { normalizeSearch } from '../../lib/format';
 import { PhotoCameraButton, PhotoEditorSheet } from '../../components/PhotoEditor';
 import { uploadOrDataUrl } from '../../lib/upload';
 import { lightImageUrl } from '../../lib/media';
@@ -60,7 +62,13 @@ function ConversationRow({ conv }: { conv: Conversation }) {
         }
       }}
     >
-      <Avatar name={other.name} hue={other.bannerHue} photoUrl={other.photoUrl} size={46} online={onlineUids.has(other.uid)} />
+      <Avatar
+        name={other.name}
+        hue={other.bannerHue}
+        photoUrl={other.photoUrl}
+        size={46}
+        online={onlineUids.has(other.uid)}
+      />
       <span className="list-row-main">
         <span className="name-with-pinned">
           <strong>{other.name}</strong>
@@ -127,17 +135,64 @@ function AllMessages({
   conversations: Conversation[];
   onBack: () => void;
 }) {
-  const orderedConversations = sortConversationsByLastActivity(conversations);
+  const { users } = useApp();
+  const [query, setQuery] = useState('');
+  const q = normalizeSearch(query);
+  // Busca de mensagens mora aqui (não na busca geral): filtra por pessoa
+  // (@/nome) e pelo conteúdo das mensagens da conversa.
+  const filtered = sortConversationsByLastActivity(conversations).filter((conv) => {
+    if (!q) return true;
+    const other = users[conv.otherUid];
+    const haystack = [
+      other ? `${other.name} @${other.username}` : '',
+      ...conv.messages.map((m) =>
+        [
+          m.text ?? '',
+          m.flyer ? `${m.flyer.title} ${m.flyer.venueName}` : '',
+          m.playlist?.name ?? '',
+        ].join(' '),
+      ),
+    ].join(' ');
+    return normalizeSearch(haystack).includes(q);
+  });
   return (
     <div className="page">
       <button type="button" className="back-btn" onClick={onBack}>
         <ChevronLeftIcon size={20} /> Coletivos
       </button>
       <h1 className="page-title">Mensagens</h1>
-      {orderedConversations.map((conv) => (
+      <form
+        className="search-field messages-search"
+        onSubmit={(e) => e.preventDefault()}
+        role="search"
+      >
+        <SearchIcon size={18} />
+        <input
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="Buscar conversa ou mensagem…"
+          aria-label="Buscar conversa ou mensagem"
+          autoComplete="off"
+          enterKeyHint="search"
+        />
+        {query && (
+          <button
+            type="button"
+            className="icon-btn"
+            onClick={() => setQuery('')}
+            aria-label="Limpar busca de mensagens"
+          >
+            <XIcon size={16} />
+          </button>
+        )}
+      </form>
+      {filtered.map((conv) => (
         <ConversationRow key={conv.id} conv={conv} />
       ))}
       {conversations.length === 0 && <p className="muted empty-note">Nenhuma conversa ainda.</p>}
+      {conversations.length > 0 && filtered.length === 0 && (
+        <p className="muted empty-note">Nada encontrado para “{query.trim()}”.</p>
+      )}
     </div>
   );
 }
@@ -425,9 +480,7 @@ function ColetivoDetail({ coletivo }: { coletivo: Coletivo }) {
             : undefined
         }
         style={
-          bannerUrl
-            ? { backgroundImage: `url(${lightImageUrl(bannerUrl, 1200)})` }
-            : undefined
+          bannerUrl ? { backgroundImage: `url(${lightImageUrl(bannerUrl, 1200)})` } : undefined
         }
       >
         {isMember && (
