@@ -368,9 +368,17 @@ export function subscribeBackend(
     state.playlists = snap.docs.map((d) => ({ ...(d.data() as Omit<Playlist, 'id'>), id: d.id }));
   });
   if (meUid) watchLater(query(collection(firestore, 'presence'), where('online', '==', true)), (snap) => {
-    const cutoff = Date.now() - 90_000;
+    // lastSeen ausente = heartbeat acabou de ser escrito e o servidor ainda
+    // não confirmou (serverTimestamp pendente): é presença fresca, não
+    // ausência — tratar como 0 fazia a bolinha piscar a cada heartbeat.
+    const cutoff = Date.now() - 150_000;
     onlineUids = new Set(
-      snap.docs.filter((d) => (millis(d.data(), 'lastSeen') ?? 0) > cutoff).map((d) => d.id),
+      snap.docs
+        .filter((d) => {
+          const seen = millis(d.data(), 'lastSeen');
+          return seen === undefined || seen > cutoff;
+        })
+        .map((d) => d.id),
     );
   });
 
@@ -493,7 +501,7 @@ export function startPresence(uid: string): Unsubscribe {
       () => undefined,
     );
   beat();
-  const id = window.setInterval(beat, 30_000);
+  const id = window.setInterval(beat, 20_000);
   return () => {
     window.clearInterval(id);
     void setDoc(ref, { online: false, lastSeen: serverTimestamp() }, { merge: true }).catch(
