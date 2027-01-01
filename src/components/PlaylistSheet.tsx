@@ -34,7 +34,7 @@ export function AddToPlaylistSheet() {
     if (!name.trim() || saving) return;
     setSaving(true);
     try {
-      // Com Firebase a capa sobe pro Storage; no demo segue data URL local.
+      // Capa sobe pelo Cloudinary.
       const coverUrl = coverFile
         ? await uploadOrDataUrl(me?.uid, 'photos', coverFile, true)
         : undefined;

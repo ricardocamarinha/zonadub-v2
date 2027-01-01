@@ -8,7 +8,7 @@ import { Sheet } from './Sheet';
 import { UploadArea } from './UploadArea';
 import { uploadMedia } from '../lib/upload';
 
-/** Mídia: Cloudinary no modo real; no demo, URL local como sempre foi. */
+/** Mídia sobe pelo Cloudinary. */
 const uploadFile = uploadMedia;
 
 const ZONES: Zone[] = ['Centro', 'Zona Sul', 'Zona Leste', 'Zona Oeste', 'Zona Norte'];
@@ -22,7 +22,7 @@ function nextSaturdayValue(): string {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
 
-/** Anúncio premiado simulado (modo demo). No real, AdMob/AdSense + confirmação no servidor. */
+/** Anúncio premiado simulado até ligar AdMob/AdSense + confirmação no servidor. */
 export function SimulatedAd({ onReward, onClose }: { onReward: () => void; onClose: () => void }) {
   const [seconds, setSeconds] = useState(5);
   useEffect(() => {
@@ -724,6 +724,10 @@ export function CreateSheets() {
                 showToast('Coletivo criado!');
               }}
             >
+              <p className="muted empty-note">
+                Você só pode criar 1 coletivo, atrelado à sua conta — escolha bem o nome.
+                Participar de outros coletivos continua liberado.
+              </p>
               <div className="upload-field">
                 <span>Foto do coletivo</span>
                 <UploadArea

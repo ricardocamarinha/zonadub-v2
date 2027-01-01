@@ -1,6 +1,8 @@
 import { useApp } from '../app/store';
 import type { Tab } from '../types';
 import { Avatar } from './Avatar';
+// CSS da área Home/criar/menu/pesquisa (BottomNav está sempre montado).
+import '../styles/area-home.css';
 import { DiscIcon, HomeIcon, MapPinIcon, UserIcon, UsersIcon } from './icons';
 
 const ITEMS: { tab: Tab; label: string; Icon: typeof HomeIcon }[] = [
