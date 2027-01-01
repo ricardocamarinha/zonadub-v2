@@ -114,7 +114,7 @@ nav.bottom-nav .bottom-nav-item:focus-visible {
   cursor: pointer;
   font-family: 'Archivo', system-ui, sans-serif;
   font-weight: 500;
-  font-size: clamp(0.5rem, 2.7vw, 0.68rem);
+  font-size: clamp(0.46rem, 2.3vw, 0.62rem);
   line-height: 1.25;
   white-space: nowrap;
   text-decoration: underline;
