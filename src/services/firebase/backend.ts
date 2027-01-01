@@ -54,6 +54,8 @@ export interface CustomSiren {
   id: string;
   name: string;
   audioUrl: string;
+  /** 'siren' (padrão, registros antigos) ou 'sample' importado. */
+  kind?: 'siren' | 'sample';
 }
 
 export interface BackendState {
@@ -419,6 +421,7 @@ export function subscribeBackend(
         id: d.id,
         name: d.data().name as string,
         audioUrl: d.data().audioUrl as string,
+        kind: d.data().kind === 'sample' ? ('sample' as const) : ('siren' as const),
       }));
     });
     watch(
@@ -1017,6 +1020,7 @@ export async function saveCustomSiren(uid: string, siren: CustomSiren): Promise<
   await setDoc(doc(firestore, 'users', uid, 'customSirens', siren.id), {
     name: siren.name,
     audioUrl: siren.audioUrl,
+    kind: siren.kind ?? 'siren',
     createdAt: serverTimestamp(),
   });
 }
