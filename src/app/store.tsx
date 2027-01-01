@@ -124,6 +124,21 @@ interface AppStore {
   addFlyer: (flyer: Flyer) => void;
   addColetivo: (coletivo: Coletivo) => void;
   toggleJoinColetivo: (id: string) => void;
+  /** Dono edita nome/descrição/privacidade do coletivo. */
+  updateColetivo: (
+    id: string,
+    patch: Partial<Pick<Coletivo, 'name' | 'description' | 'isPrivate'>>,
+  ) => void;
+  /** Dono/admin aprova ou recusa solicitação de entrada. */
+  decideJoinRequest: (id: string, requesterUid: string, approve: boolean) => void;
+  /** Dono/admin expulsa um membro. */
+  expelColetivoMember: (id: string, targetUid: string) => void;
+  /** Só o dono dá/remove administrador. */
+  setColetivoAdmin: (id: string, targetUid: string, admin: boolean) => void;
+  /** Só o dono define/remove cargo personalizado (só o nome). */
+  setColetivoCustomRole: (id: string, targetUid: string, role: string | null) => void;
+  /** Membro/admin sai do grupo (dono não sai: precisa excluir/transferir). */
+  leaveColetivo: (id: string) => void;
   addVenue: (venue: Venue) => void;
   /** Favorita/desfavorita um local fixo no mini mapa pessoal do perfil. */
   toggleFavoriteVenue: (venueId: string) => void;
@@ -678,12 +693,133 @@ export function AppProvider({ children }: { children: ReactNode }) {
       },
       toggleJoinColetivo: (id) => {
         const target = coletivos.find((c) => c.id === id);
-        setColetivos((prev) =>
-          prev.map((c) => (c.id === id ? { ...c, joinedByMe: !c.joinedByMe } : c)),
-        );
-        if (target && meUid && me) {
-          backend((m) => m.setColetivoMembership(meUid, target, !target.joinedByMe, me.name));
+        if (!target || !meUid || !me) return;
+        if (target.joinedByMe) return; // sair é nas configurações do coletivo
+        if (target.isPrivate) {
+          // Privado: alterna solicitação de entrada, não entra direto.
+          const request = !target.requestedByMe;
+          setColetivos((prev) =>
+            prev.map((c) =>
+              c.id === id
+                ? {
+                    ...c,
+                    requestedByMe: request,
+                    joinRequestUids: request
+                      ? [...new Set([...(c.joinRequestUids ?? []), meUid])]
+                      : (c.joinRequestUids ?? []).filter((uid) => uid !== meUid),
+                  }
+                : c,
+            ),
+          );
+          backend((m) => m.setColetivoJoinRequest(meUid, target, request, me.name));
+          showToast(request ? 'Solicitação enviada' : 'Solicitação cancelada');
+          return;
         }
+        setColetivos((prev) =>
+          prev.map((c) =>
+            c.id === id
+              ? { ...c, joinedByMe: true, memberUids: [...new Set([...c.memberUids, meUid])] }
+              : c,
+          ),
+        );
+        backend((m) => m.setColetivoMembership(meUid, target, true, me.name));
+      },
+      updateColetivo: (id, patch) => {
+        setColetivos((prev) => prev.map((c) => (c.id === id ? { ...c, ...patch } : c)));
+        backend((m) => m.updateColetivoDoc(id, patch));
+      },
+      decideJoinRequest: (id, requesterUid, approve) => {
+        const target = coletivos.find((c) => c.id === id);
+        if (!target || !meUid) return;
+        setColetivos((prev) =>
+          prev.map((c) =>
+            c.id === id
+              ? {
+                  ...c,
+                  joinRequestUids: (c.joinRequestUids ?? []).filter((uid) => uid !== requesterUid),
+                  memberUids: approve
+                    ? [...new Set([...c.memberUids, requesterUid])]
+                    : c.memberUids,
+                }
+              : c,
+          ),
+        );
+        backend((m) => m.decideColetivoJoinRequest(meUid, target, requesterUid, approve));
+        showToast(approve ? 'Solicitação aprovada' : 'Solicitação recusada');
+      },
+      expelColetivoMember: (id, targetUid) => {
+        const target = coletivos.find((c) => c.id === id);
+        if (!target || !meUid) return;
+        setColetivos((prev) =>
+          prev.map((c) => {
+            if (c.id !== id) return c;
+            const customRoles = { ...(c.customRoles ?? {}) };
+            delete customRoles[targetUid];
+            return {
+              ...c,
+              memberUids: c.memberUids.filter((uid) => uid !== targetUid),
+              adminUids: (c.adminUids ?? []).filter((uid) => uid !== targetUid),
+              joinRequestUids: (c.joinRequestUids ?? []).filter((uid) => uid !== targetUid),
+              customRoles,
+            };
+          }),
+        );
+        backend((m) => m.expelColetivoMember(meUid, target, targetUid));
+        showToast('Membro removido do coletivo');
+      },
+      setColetivoAdmin: (id, targetUid, admin) => {
+        setColetivos((prev) =>
+          prev.map((c) =>
+            c.id === id
+              ? {
+                  ...c,
+                  adminUids: admin
+                    ? [...new Set([...(c.adminUids ?? []), targetUid])]
+                    : (c.adminUids ?? []).filter((uid) => uid !== targetUid),
+                }
+              : c,
+          ),
+        );
+        backend((m) => m.setColetivoAdmin(id, targetUid, admin));
+        showToast(admin ? 'Agora é administrador' : 'Cargo de administrador removido');
+      },
+      setColetivoCustomRole: (id, targetUid, role) => {
+        setColetivos((prev) =>
+          prev.map((c) => {
+            if (c.id !== id) return c;
+            const customRoles = { ...(c.customRoles ?? {}) };
+            if (role?.trim()) customRoles[targetUid] = role.trim().slice(0, 30);
+            else delete customRoles[targetUid];
+            return { ...c, customRoles };
+          }),
+        );
+        backend((m) => m.setColetivoCustomRole(id, targetUid, role));
+        showToast(role?.trim() ? 'Cargo definido' : 'Cargo removido');
+      },
+      leaveColetivo: (id) => {
+        const target = coletivos.find((c) => c.id === id);
+        if (!target || !meUid || !me) return;
+        if (target.ownerUid === meUid) {
+          showToast('Você criou o coletivo: para sair, exclua ou transfira o grupo');
+          return;
+        }
+        setColetivos((prev) =>
+          prev.map((c) => {
+            if (c.id !== id) return c;
+            const customRoles = { ...(c.customRoles ?? {}) };
+            delete customRoles[meUid];
+            return {
+              ...c,
+              joinedByMe: false,
+              memberUids: c.memberUids.filter((uid) => uid !== meUid),
+              adminUids: (c.adminUids ?? []).filter((uid) => uid !== meUid),
+              joinRequestUids: (c.joinRequestUids ?? []).filter((uid) => uid !== meUid),
+              customRoles,
+            };
+          }),
+        );
+        backend((m) => m.setColetivoMembership(meUid, target, false, me.name));
+        showToast(`Você saiu do coletivo ${target.name}`);
       },
       addVenue: (venue) => {
         setVenues((prev) => [venue, ...prev]);
