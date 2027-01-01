@@ -1,7 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import { useApp } from '../../app/store';
 import { Avatar, ColetivoAvatar } from '../../components/Avatar';
-import { ChevronLeftIcon, SendIcon } from '../../components/icons';
+import {
+  ChevronLeftIcon,
+  DotsIcon,
+  GearIcon,
+  LockIcon,
+  SendIcon,
+  XIcon,
+} from '../../components/icons';
 import { SharedFlyerCard } from '../../components/FlyerCard';
 import { PostCard } from '../../components/PostCard';
 import { PlaylistCard } from '../../components/PlaylistUI';
@@ -9,7 +16,14 @@ import { sortConversationsByLastActivity } from '../../lib/conversations';
 import { PhotoCameraButton, PhotoEditorSheet } from '../../components/PhotoEditor';
 import { uploadOrDataUrl } from '../../lib/upload';
 import { isFirebaseConfigured } from '../../services/firebase/env';
-import type { Coletivo, Conversation } from '../../types';
+import {
+  canExpelMember,
+  canModerateColetivo,
+  canSeeColetivoContent,
+  coletivoRoleLabel,
+  isColetivoAdmin,
+} from '../../lib/coletivoRoles';
+import type { Coletivo, Conversation, UserProfile } from '../../types';
 import '../../styles/area-profile.css';
 
 function lastMessageLabel(conv: Conversation, meUid?: string): string {
@@ -107,6 +121,12 @@ function ColetivoDetail({ coletivo }: { coletivo: Coletivo }) {
     posts,
     openColetivo,
     toggleJoinColetivo,
+    updateColetivo,
+    decideJoinRequest,
+    expelColetivoMember,
+    setColetivoAdmin,
+    setColetivoCustomRole,
+    leaveColetivo,
     setCreateKind,
     openProfile,
     me,
@@ -114,14 +134,23 @@ function ColetivoDetail({ coletivo }: { coletivo: Coletivo }) {
   } = useApp();
   const [onlineExpanded, setOnlineExpanded] = useState(false);
   const [showMembers, setShowMembers] = useState(false);
-  // Foto/banner do dono: mesma folha de opções do perfil. O store não tem
-  // ação de atualizar coletivo, então grava direto no Firestore (as regras
-  // permitem o dono editar) com prévia local até o snapshot confirmar.
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [memberMenu, setMemberMenu] = useState<UserProfile | null>(null);
+  const [confirmAction, setConfirmAction] = useState<'leave' | 'expel' | null>(null);
+  const [editName, setEditName] = useState(coletivo.name);
+  const [editDescription, setEditDescription] = useState(coletivo.description);
+  const [roleDraft, setRoleDraft] = useState('');
+  // Foto/banner do dono: mesma folha de opções do perfil, gravando direto no
+  // Firestore (regras permitem o dono) com prévia local até o snapshot confirmar.
   const isOwner = Boolean(me && coletivo.ownerUid === me.uid);
+  const isMember = coletivo.joinedByMe;
+  const canModerate = canModerateColetivo(coletivo, me?.uid);
+  const canSeeContent = canSeeColetivoContent(coletivo, me?.uid);
   const [photoSheet, setPhotoSheet] = useState<'photoUrl' | 'bannerUrl' | null>(null);
   const [mediaOverride, setMediaOverride] = useState<{ photoUrl?: string; bannerUrl?: string }>({});
   const photoUrl = mediaOverride.photoUrl ?? coletivo.photoUrl;
   const bannerUrl = mediaOverride.bannerUrl ?? coletivo.bannerUrl;
+  const pendingRequests = (coletivo.joinRequestUids ?? []).map((uid) => users[uid]).filter(Boolean);
 
   const saveColetivoImage = async (field: 'photoUrl' | 'bannerUrl', url: string) => {
     const previous = mediaOverride[field];
@@ -144,37 +173,200 @@ function ColetivoDetail({ coletivo }: { coletivo: Coletivo }) {
   const visibleOnline = onlineExpanded ? online : online.slice(0, 3);
   const coletivoPosts = posts.filter((p) => p.coletivoId === coletivo.id);
 
-  if (showMembers) {
+  const openSettings = () => {
+    setEditName(coletivo.name);
+    setEditDescription(coletivo.description);
+    setSettingsOpen(true);
+  };
+
+  if (showMembers && canSeeContent) {
     return (
       <div className="page">
         <button type="button" className="back-btn" onClick={() => setShowMembers(false)}>
           <ChevronLeftIcon size={20} /> {coletivo.name}
         </button>
         <h1 className="page-title">Membros</h1>
-        {members.map((user) => (
-          <button
-            key={user.uid}
-            type="button"
-            className="list-row"
-            onClick={() => openProfile(user.uid)}
-          >
-            <Avatar
-              name={user.name}
-              hue={user.bannerHue}
-              photoUrl={user.photoUrl}
-              size={46}
-              online={coletivo.onlineUids.includes(user.uid)}
-            />
-            <span className="list-row-main">
-              <strong>{user.name}</strong>
-              <small>
-                @{user.username}
-                {coletivo.ownerUid === user.uid ? ' • criador' : ''}
-              </small>
-            </span>
-          </button>
-        ))}
+        {members.map((user) => {
+          const role = coletivoRoleLabel(coletivo, user.uid);
+          const showMenu =
+            canModerate &&
+            user.uid !== me?.uid &&
+            user.uid !== coletivo.ownerUid &&
+            (isOwner || canExpelMember(coletivo, me?.uid ?? null, user.uid));
+          return (
+            <div key={user.uid} className="list-row coletivo-member-row">
+              <button
+                type="button"
+                className="coletivo-member-main"
+                onClick={() => openProfile(user.uid)}
+              >
+                <Avatar
+                  name={user.name}
+                  hue={user.bannerHue}
+                  photoUrl={user.photoUrl}
+                  size={46}
+                  online={coletivo.onlineUids.includes(user.uid)}
+                />
+                <span className="list-row-main">
+                  <strong>{user.name}</strong>
+                  <small>
+                    @{user.username}
+                    {role ? ` • ${role}` : ''}
+                  </small>
+                </span>
+              </button>
+              {showMenu && (
+                <button
+                  type="button"
+                  className="icon-btn"
+                  aria-label={`Opções de ${user.name}`}
+                  onClick={() => {
+                    setRoleDraft(coletivo.customRoles?.[user.uid] ?? '');
+                    setMemberMenu(user);
+                  }}
+                >
+                  <DotsIcon size={20} />
+                </button>
+              )}
+            </div>
+          );
+        })}
         {members.length === 0 && <p className="muted empty-note">Nenhum membro ainda.</p>}
+
+        {memberMenu && (
+          <div
+            className="overlay"
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Opções de ${memberMenu.name}`}
+          >
+            <button
+              type="button"
+              className="overlay-backdrop"
+              onClick={() => setMemberMenu(null)}
+              aria-label="Fechar"
+            />
+            <div className="sheet">
+              <span className="sheet-handle" aria-hidden="true" />
+              <header className="sheet-header">
+                <h2>{memberMenu.name}</h2>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  onClick={() => setMemberMenu(null)}
+                  aria-label="Fechar"
+                >
+                  <XIcon size={20} />
+                </button>
+              </header>
+              {isOwner && (
+                <>
+                  <button
+                    type="button"
+                    className="coletivo-menu-item"
+                    onClick={() => {
+                      setColetivoAdmin(
+                        coletivo.id,
+                        memberMenu.uid,
+                        !isColetivoAdmin(coletivo, memberMenu.uid),
+                      );
+                      setMemberMenu(null);
+                    }}
+                  >
+                    {isColetivoAdmin(coletivo, memberMenu.uid)
+                      ? 'Remover cargo de administrador'
+                      : 'Dar cargo de administrador'}
+                  </button>
+                  <form
+                    className="coletivo-role-form"
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      setColetivoCustomRole(coletivo.id, memberMenu.uid, roleDraft || null);
+                      setMemberMenu(null);
+                    }}
+                  >
+                    <label>
+                      Cargo personalizado
+                      <input
+                        value={roleDraft}
+                        onChange={(e) => setRoleDraft(e.target.value)}
+                        placeholder="Ex.: Selector"
+                        maxLength={30}
+                      />
+                    </label>
+                    <button type="submit" className="btn btn--primary btn--small">
+                      Salvar cargo
+                    </button>
+                    {coletivo.customRoles?.[memberMenu.uid] && (
+                      <button
+                        type="button"
+                        className="btn btn--ghost btn--small"
+                        onClick={() => {
+                          setColetivoCustomRole(coletivo.id, memberMenu.uid, null);
+                          setMemberMenu(null);
+                        }}
+                      >
+                        Remover cargo
+                      </button>
+                    )}
+                  </form>
+                </>
+              )}
+              {canExpelMember(coletivo, me?.uid ?? null, memberMenu.uid) && (
+                <button
+                  type="button"
+                  className="coletivo-menu-item coletivo-menu-item--danger"
+                  onClick={() => setConfirmAction('expel')}
+                >
+                  Expulsar do coletivo
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
+        {confirmAction === 'expel' && memberMenu && (
+          <div
+            className="overlay"
+            role="alertdialog"
+            aria-modal="true"
+            aria-label="Expulsar membro"
+          >
+            <button
+              type="button"
+              className="overlay-backdrop"
+              onClick={() => setConfirmAction(null)}
+              aria-label="Cancelar"
+            />
+            <div className="sheet">
+              <span className="sheet-handle" aria-hidden="true" />
+              <header className="sheet-header">
+                <h2>Expulsar {memberMenu.name}?</h2>
+              </header>
+              <p className="muted">A pessoa sai do coletivo e perde o cargo que tiver aqui.</p>
+              <div className="coletivo-confirm-actions">
+                <button
+                  type="button"
+                  className="btn btn--ghost"
+                  onClick={() => setConfirmAction(null)}
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  className="btn btn--danger"
+                  onClick={() => {
+                    expelColetivoMember(coletivo.id, memberMenu.uid);
+                    setConfirmAction(null);
+                    setMemberMenu(null);
+                  }}
+                >
+                  Expulsar
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     );
   }
@@ -206,6 +398,22 @@ function ColetivoDetail({ coletivo }: { coletivo: Coletivo }) {
             : `linear-gradient(140deg, hsl(${coletivo.hue} 60% 34%), hsl(${(coletivo.hue + 80) % 360} 65% 18%))`,
         }}
       >
+        {isMember && (
+          <button
+            type="button"
+            className="coletivo-gear-btn"
+            aria-label="Configurações do coletivo"
+            onClick={(e) => {
+              e.stopPropagation();
+              openSettings();
+            }}
+          >
+            <GearIcon size={20} />
+            {canModerate && pendingRequests.length > 0 && (
+              <span className="coletivo-gear-dot" aria-hidden="true" />
+            )}
+          </button>
+        )}
         {isOwner && (
           <PhotoCameraButton
             label="Alterar banner do coletivo"
@@ -232,76 +440,303 @@ function ColetivoDetail({ coletivo }: { coletivo: Coletivo }) {
           )}
         </span>
         <div>
-          <h1>{coletivo.name}</h1>
+          <h1>
+            {coletivo.name}
+            {coletivo.isPrivate && (
+              <span className="coletivo-private-tag">
+                <LockIcon size={13} /> Privado
+              </span>
+            )}
+          </h1>
           <p className="muted">{coletivo.description}</p>
-          <button
-            type="button"
-            className="members-link"
-            onClick={() => setShowMembers(true)}
-            aria-label={`Ver os ${coletivo.memberUids.length} membros`}
-          >
-            {coletivo.memberUids.length} membros
-          </button>
-        </div>
-        <button
-          type="button"
-          className={`btn ${coletivo.joinedByMe ? 'btn--ghost' : 'btn--primary'}`}
-          onClick={() => toggleJoinColetivo(coletivo.id)}
-        >
-          {coletivo.joinedByMe ? 'Participando' : 'Entrar'}
-        </button>
-      </header>
-
-      <section aria-label="Quem está online" className="online-box">
-        <h2>
-          Online agora <span className="online-count">{online.length}</span>
-        </h2>
-        <div className="online-row">
-          {visibleOnline.map((user) => (
-            <span key={user.uid} className="online-person">
-              <Avatar
-                name={user.name}
-                hue={user.bannerHue}
-                photoUrl={user.photoUrl}
-                size={32}
-                online
-                onClick={() => openProfile(user.uid)}
-                label={`Abrir perfil de ${user.name} (online)`}
-              />
-              {onlineExpanded && <small>@{user.username}</small>}
-            </span>
-          ))}
-          {!onlineExpanded && online.length > 3 && (
+          {canSeeContent ? (
             <button
               type="button"
-              className="online-more"
-              onClick={() => setOnlineExpanded(true)}
-              aria-label={`Ver todos os ${online.length} online`}
+              className="members-link"
+              onClick={() => setShowMembers(true)}
+              aria-label={`Ver os ${coletivo.memberUids.length} membros`}
             >
-              +{online.length - 3}
+              {coletivo.memberUids.length} membros
             </button>
+          ) : (
+            <span className="members-link">{coletivo.memberUids.length} membros</span>
           )}
-          {online.length === 0 && <p className="muted">Ninguém online agora.</p>}
         </div>
-        {onlineExpanded && online.length > 3 && (
+        {/* Membro não tem botão "Participando": sair fica nas configurações. */}
+        {!isMember && me && (
           <button
             type="button"
-            className="btn btn--ghost btn--small"
-            onClick={() => setOnlineExpanded(false)}
+            className={`btn ${coletivo.requestedByMe ? 'btn--ghost' : 'btn--primary'}`}
+            onClick={() => toggleJoinColetivo(coletivo.id)}
           >
-            Mostrar menos
+            {coletivo.isPrivate
+              ? coletivo.requestedByMe
+                ? 'Solicitado'
+                : 'Solicitar entrar'
+              : 'Entrar'}
           </button>
         )}
-      </section>
+      </header>
 
-      <button type="button" className="composer" onClick={() => setCreateKind('post')}>
-        <span>Postar no {coletivo.name}…</span>
-      </button>
+      {!canSeeContent ? (
+        <p className="muted empty-note coletivo-private-note">
+          <LockIcon size={18} /> Este coletivo é privado. Solicite entrar para ver os posts.
+        </p>
+      ) : (
+        <>
+          <section aria-label="Quem está online" className="online-box">
+            <h2>
+              Online agora <span className="online-count">{online.length}</span>
+            </h2>
+            <div className="online-row">
+              {visibleOnline.map((user) => (
+                <span key={user.uid} className="online-person">
+                  <Avatar
+                    name={user.name}
+                    hue={user.bannerHue}
+                    photoUrl={user.photoUrl}
+                    size={32}
+                    online
+                    onClick={() => openProfile(user.uid)}
+                    label={`Abrir perfil de ${user.name} (online)`}
+                  />
+                  {onlineExpanded && <small>@{user.username}</small>}
+                </span>
+              ))}
+              {!onlineExpanded && online.length > 3 && (
+                <button
+                  type="button"
+                  className="online-more"
+                  onClick={() => setOnlineExpanded(true)}
+                  aria-label={`Ver todos os ${online.length} online`}
+                >
+                  +{online.length - 3}
+                </button>
+              )}
+              {online.length === 0 && <p className="muted">Ninguém online agora.</p>}
+            </div>
+            {onlineExpanded && online.length > 3 && (
+              <button
+                type="button"
+                className="btn btn--ghost btn--small"
+                onClick={() => setOnlineExpanded(false)}
+              >
+                Mostrar menos
+              </button>
+            )}
+          </section>
 
-      {coletivoPosts.length === 0 && <p className="muted empty-note">Nenhum post ainda.</p>}
-      {coletivoPosts.map((post) => (
-        <PostCard key={post.id} post={post} />
-      ))}
+          <button type="button" className="composer" onClick={() => setCreateKind('post')}>
+            <span>Postar no {coletivo.name}…</span>
+          </button>
+
+          {coletivoPosts.length === 0 && <p className="muted empty-note">Nenhum post ainda.</p>}
+          {coletivoPosts.map((post) => (
+            <PostCard key={post.id} post={post} />
+          ))}
+        </>
+      )}
+
+      {settingsOpen && isMember && (
+        <div
+          className="overlay"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Configurações do coletivo"
+        >
+          <button
+            type="button"
+            className="overlay-backdrop"
+            onClick={() => setSettingsOpen(false)}
+            aria-label="Fechar"
+          />
+          <div className="sheet">
+            <span className="sheet-handle" aria-hidden="true" />
+            <header className="sheet-header">
+              <h2>Configurações do coletivo</h2>
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={() => setSettingsOpen(false)}
+                aria-label="Fechar"
+              >
+                <XIcon size={20} />
+              </button>
+            </header>
+
+            {isOwner ? (
+              <form
+                className="form coletivo-settings-form"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (!editName.trim()) return;
+                  updateColetivo(coletivo.id, {
+                    name: editName.trim(),
+                    description: editDescription.trim(),
+                  });
+                  showToast('Coletivo atualizado!');
+                }}
+              >
+                <label>
+                  Nome
+                  <input
+                    value={editName}
+                    onChange={(e) => setEditName(e.target.value)}
+                    maxLength={60}
+                  />
+                </label>
+                <label>
+                  Descrição
+                  <textarea
+                    value={editDescription}
+                    onChange={(e) => setEditDescription(e.target.value)}
+                    rows={3}
+                    maxLength={300}
+                  />
+                </label>
+                <button type="submit" className="btn btn--primary btn--small">
+                  Salvar
+                </button>
+                <div className="coletivo-settings-media">
+                  <button
+                    type="button"
+                    className="btn btn--ghost btn--small"
+                    onClick={() => setPhotoSheet('photoUrl')}
+                  >
+                    Foto do coletivo
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn--ghost btn--small"
+                    onClick={() => setPhotoSheet('bannerUrl')}
+                  >
+                    Banner do coletivo
+                  </button>
+                </div>
+                <div className="switch-row">
+                  <span>
+                    <strong>Grupo privado</strong>
+                    <small>
+                      Quem quiser entrar precisa ser aprovado por você ou um administrador
+                    </small>
+                  </span>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={Boolean(coletivo.isPrivate)}
+                    aria-label="Grupo privado"
+                    className={`switch${coletivo.isPrivate ? ' is-on' : ''}`}
+                    onClick={() => updateColetivo(coletivo.id, { isPrivate: !coletivo.isPrivate })}
+                  >
+                    <span />
+                  </button>
+                </div>
+              </form>
+            ) : (
+              <p className="muted">
+                {canModerate
+                  ? 'Você é administrador: pode aprovar solicitações e expulsar membros.'
+                  : 'Só o dono do coletivo edita as configurações.'}
+              </p>
+            )}
+
+            {canModerate && pendingRequests.length > 0 && (
+              <section aria-label="Solicitações para entrar" className="coletivo-requests">
+                <h3>Solicitações para entrar</h3>
+                {pendingRequests.map((user) => (
+                  <div key={user.uid} className="list-row coletivo-member-row">
+                    <button
+                      type="button"
+                      className="coletivo-member-main"
+                      onClick={() => openProfile(user.uid)}
+                    >
+                      <Avatar
+                        name={user.name}
+                        hue={user.bannerHue}
+                        photoUrl={user.photoUrl}
+                        size={42}
+                      />
+                      <span className="list-row-main">
+                        <strong>{user.name}</strong>
+                        <small>@{user.username}</small>
+                      </span>
+                    </button>
+                    <span className="coletivo-request-actions">
+                      <button
+                        type="button"
+                        className="btn btn--primary btn--small"
+                        onClick={() => decideJoinRequest(coletivo.id, user.uid, true)}
+                      >
+                        Aprovar
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn--ghost btn--small"
+                        onClick={() => decideJoinRequest(coletivo.id, user.uid, false)}
+                      >
+                        Recusar
+                      </button>
+                    </span>
+                  </div>
+                ))}
+              </section>
+            )}
+
+            {/* Última opção das configurações: sair do grupo. */}
+            {isOwner ? (
+              <p className="muted coletivo-leave-note">
+                Você criou este coletivo. Para sair, é preciso excluir ou transferir o grupo.
+              </p>
+            ) : (
+              <button
+                type="button"
+                className="coletivo-menu-item coletivo-menu-item--danger coletivo-leave-btn"
+                onClick={() => setConfirmAction('leave')}
+              >
+                Sair do grupo
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {confirmAction === 'leave' && (
+        <div className="overlay" role="alertdialog" aria-modal="true" aria-label="Sair do grupo">
+          <button
+            type="button"
+            className="overlay-backdrop"
+            onClick={() => setConfirmAction(null)}
+            aria-label="Cancelar"
+          />
+          <div className="sheet">
+            <span className="sheet-handle" aria-hidden="true" />
+            <header className="sheet-header">
+              <h2>Sair do {coletivo.name}?</h2>
+            </header>
+            <p className="muted">Você perde o acesso aos posts e o cargo que tiver aqui.</p>
+            <div className="coletivo-confirm-actions">
+              <button
+                type="button"
+                className="btn btn--ghost"
+                onClick={() => setConfirmAction(null)}
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                className="btn btn--danger"
+                onClick={() => {
+                  leaveColetivo(coletivo.id);
+                  setConfirmAction(null);
+                  setSettingsOpen(false);
+                }}
+              >
+                Sair do grupo
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {isOwner && photoSheet && (
         <PhotoEditorSheet
@@ -316,8 +751,6 @@ function ColetivoDetail({ coletivo }: { coletivo: Coletivo }) {
             showToast(photoSheet === 'photoUrl' ? 'Foto atualizada!' : 'Banner atualizado!');
           }}
           onRemove={async () => {
-            // '' (não undefined): o sanitize do backend apaga undefined e a
-            // remoção não persistiria; vazio é falsy em toda exibição.
             await saveColetivoImage(photoSheet, '');
             showToast(photoSheet === 'photoUrl' ? 'Foto removida' : 'Banner removido');
           }}
@@ -484,7 +917,11 @@ function SuggestedColetivos() {
                   className="btn btn--primary btn--small"
                   onClick={() => toggleJoinColetivo(coletivo.id)}
                 >
-                  Entrar
+                  {coletivo.isPrivate
+                    ? coletivo.requestedByMe
+                      ? 'Solicitado'
+                      : 'Solicitar'
+                    : 'Entrar'}
                 </button>
               )}
               <button
@@ -550,7 +987,10 @@ export function ColetivosPage() {
               size={50}
             />
             <span className="list-row-main">
-              <strong>{coletivo.name}</strong>
+              <strong>
+                {coletivo.name}
+                {coletivo.isPrivate ? ' • Privado' : ''}
+              </strong>
               <small>{coletivo.description}</small>
               <small>
                 {coletivo.memberUids.length} membros • {coletivo.onlineUids.length} online
