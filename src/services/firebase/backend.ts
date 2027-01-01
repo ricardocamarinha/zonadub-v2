@@ -701,6 +701,19 @@ export async function registerViewDoc(postId: string): Promise<void> {
   await updateDoc(doc(firestore, 'posts', postId), { viewCount: increment(1) });
 }
 
+/**
+ * Edita publicação própria (legenda e capa da tune). As regras já permitem
+ * o dono atualizar tudo menos authorUid/createdAt/contadores — sem
+ * republicar regras.
+ */
+export async function updatePostDoc(
+  postId: string,
+  patch: { text: string; tune?: Post['tune'] },
+): Promise<void> {
+  const firestore = requireDb();
+  await updateDoc(doc(firestore, 'posts', postId), sanitize({ ...patch }));
+}
+
 export async function setPostHideFlag(
   postId: string,
   field: 'hideLikes' | 'hideViews',
