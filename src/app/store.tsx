@@ -8,7 +8,11 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { appendMessageToConversation, appendMessageToPerson } from '../lib/conversations';
+import {
+  appendMessageToConversation,
+  appendMessageToPerson,
+  mergeBackendConversations,
+} from '../lib/conversations';
 import { loadLastNavigation, saveLastMixerPart, saveLastTab } from '../lib/navigationState';
 import { mergeBackendUsers } from '../lib/sessionProfile';
 import { isFirebaseConfigured } from '../services/firebase/env';
@@ -415,7 +419,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
               setVenues(state.venues);
               setColetivos(state.coletivos);
               setOnlineUids(state.onlineUids);
-              setConversations(state.conversations);
+              setConversations((prev) => mergeBackendConversations(prev, state.conversations, uid));
               setNotifications(state.notifications);
               setFollowing(state.following);
               setFollowRequested(state.followRequested);
@@ -604,6 +608,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         } else if (existing.unread > 0) {
           setConversations((prev) => prev.map((c) => (c.id === id ? { ...c, unread: 0 } : c)));
         }
+        if (meUid) backend((m) => m.markConversationReadDoc(meUid, id));
         setProfileUid(null);
         setColetivoId(null);
         setTabState('coletivos');
@@ -932,6 +937,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
           senderUid: meUid,
           postId,
           timeLabel: 'agora',
+          createdMs: Date.now(),
         };
         setConversations((prev) => appendMessageToPerson(prev, uid, message, () => nextId('conv')));
         if (me) backend((m) => m.sendMessageDoc(meUid, uid, { postId }, me.name));
@@ -968,6 +974,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
           senderUid: meUid,
           flyer,
           timeLabel: 'agora',
+          createdMs: Date.now(),
         };
         setConversations((prev) => appendMessageToPerson(prev, uid, message, () => nextId('conv')));
         if (me) backend((m) => m.sendMessageDoc(meUid, uid, { flyer }, me.name));
@@ -1098,6 +1105,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
           senderUid: meUid,
           playlist,
           timeLabel: 'agora',
+          createdMs: Date.now(),
         };
         setConversations((prev) => appendMessageToPerson(prev, uid, message, () => nextId('conv')));
         if (me) backend((m) => m.sendMessageDoc(meUid, uid, { playlist }, me.name));
@@ -1135,6 +1143,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
             senderUid: meUid,
             text: text.trim(),
             timeLabel: 'agora',
+            createdMs: Date.now(),
           }),
         );
         const conv = conversations.find((c) => c.id === convId);
