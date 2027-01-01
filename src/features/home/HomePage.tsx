@@ -163,7 +163,7 @@ export function HomePage() {
                 className="flyer-zone-empty-link"
                 onClick={() => setCreateKind('flyer')}
               >
-                Você pode publicar o flyer do seu evento para todo mundo ver
+                Publique o flyer do seu evento
               </button>
             </div>
             <button
