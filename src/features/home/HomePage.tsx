@@ -152,20 +152,11 @@ export function HomePage() {
           </div>
         ) : (
           <div className="flyer-zone-empty" role="status">
-            <div className="flyer-zone-empty-text">
-              <p className="flyer-zone-empty-title">
-                {zone === 'Todas as zonas'
-                  ? 'Aguardando flyers dessa semana'
-                  : 'Aguardando flyers dessa zona'}
-              </p>
-              <button
-                type="button"
-                className="flyer-zone-empty-link"
-                onClick={() => setCreateKind('flyer')}
-              >
-                Publique o flyer do seu evento
-              </button>
-            </div>
+            <p className="flyer-zone-empty-title">
+              {zone === 'Todas as zonas'
+                ? 'Aguardando flyers dessa semana'
+                : 'Aguardando flyers dessa zona'}
+            </p>
             <button
               type="button"
               className="flyer-zone-empty-add"
