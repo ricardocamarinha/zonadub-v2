@@ -1,22 +1,23 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLibraryPlayer } from '../../app/libraryPlayer';
 import { nextId, useApp } from '../../app/store';
-import { demoTunes } from '../../data/demo';
+import { claimAudioFocus, registerAudioFocus } from '../../lib/audio';
 import {
-  SynthTunePlayer,
-  audioContext,
-  claimAudioFocus,
-  registerAudioFocus,
-  decodeAudioFile,
-  playRewind,
-  playSample,
-  setEchoAmount,
+  DeckChannel,
+  decodeSirenBytes,
+  decodeSirenFile,
+  getSirenEchoDuration,
+  playDeckRewind,
+  setDeckEchoAmount,
+  setSirenEchoDuration,
   startImportedSiren,
+  startSample,
   startSiren,
   startVariableSiren,
   type SampleKind,
   type SirenKind,
-} from '../../lib/audio';
+} from '../../lib/mixerAudio';
+import '../../styles/area-mixer.css';
 import { formatTime, normalizeSearch } from '../../lib/format';
 import { uploadOrDataUrl } from '../../lib/upload';
 import type { Tune } from '../../types';
@@ -53,135 +54,132 @@ function audioDurationSec(dataUrl: string): Promise<number> {
   });
 }
 
-function Deck({ label, tune, crossGain }: { label: 'A' | 'B'; tune: Tune; crossGain: number }) {
-  const playerRef = useRef<SynthTunePlayer | null>(null);
-  const audioRef = useRef<HTMLAudioElement | null>(null);
+function Deck({
+  label,
+  tune,
+  crossGain,
+}: {
+  label: 'A' | 'B';
+  tune: Tune | null;
+  crossGain: number;
+}) {
+  const channelRef = useRef<DeckChannel | null>(null);
   const [playing, setPlaying] = useState(false);
   const [position, setPosition] = useState(0);
+  const [duration, setDuration] = useState(0);
   const [volume, setVolume] = useState(0.85);
   const [pitch, setPitch] = useState(1);
   const [rewinding, setRewinding] = useState(false);
+  const levelRef = useRef(volume * crossGain);
+  levelRef.current = volume * crossGain;
+  const pitchRef = useRef(pitch);
+  pitchRef.current = pitch;
 
-  // Trocar de tune para o deck e zera a posição.
+  // Trocar de tune descarta o canal antigo e zera a posição.
+  // Só tune real (com arquivo) entra no deck; sem tune, deck vazio.
   useEffect(() => {
-    playerRef.current?.stop();
-    playerRef.current = null;
-    audioRef.current?.pause();
-    audioRef.current = null;
+    channelRef.current?.dispose();
+    channelRef.current = null;
     setPlaying(false);
     setPosition(0);
-  }, [tune.id]);
+    setDuration(tune?.durationSec ?? 0);
+    if (!tune?.audioUrl) return;
+    const channel = new DeckChannel(tune.audioUrl);
+    channel.setLevel(levelRef.current);
+    channel.setRate(pitchRef.current);
+    channel.onEnded = () => setPlaying(false);
+    channel.onDuration = (sec) => setDuration(sec);
+    channelRef.current = channel;
+    return () => {
+      channel.dispose();
+      if (channelRef.current === channel) channelRef.current = null;
+    };
+  }, [tune]);
 
   // Tick de progresso só enquanto o deck toca (parado não acorda nada).
   useEffect(() => {
     if (!playing) return;
     const id = window.setInterval(() => {
-      if (audioRef.current) setPosition(audioRef.current.currentTime);
-      else if (playerRef.current) setPosition(playerRef.current.positionSec);
+      if (channelRef.current) setPosition(channelRef.current.currentTime);
     }, 200);
     return () => window.clearInterval(id);
   }, [playing]);
 
   useEffect(() => {
-    if (playerRef.current) playerRef.current.gain.gain.value = volume * crossGain;
-    if (audioRef.current) audioRef.current.volume = Math.min(1, volume * crossGain);
+    channelRef.current?.setLevel(volume * crossGain);
   }, [volume, crossGain]);
 
   useEffect(() => {
-    if (playerRef.current) playerRef.current.rate = pitch;
-    if (audioRef.current) audioRef.current.playbackRate = pitch;
+    channelRef.current?.setRate(pitch);
   }, [pitch]);
 
-  useEffect(
-    () => () => {
-      playerRef.current?.stop();
-      audioRef.current?.pause();
-    },
-    [],
-  );
-
-  // Outro grupo tocando (biblioteca/feed/fixada) pausa este deck.
-  // Deck A e B são o mesmo grupo: um não pausa o outro na mixagem.
+  // Outro grupo tocando (biblioteca/feed/fixada) pausa este deck, com a
+  // mesma cauda leve de eco. Deck A e B são o mesmo grupo: um não pausa
+  // o outro na mixagem.
   useEffect(
     () =>
       registerAudioFocus(`deck-${label}`, 'decks', () => {
-        playerRef.current?.pause();
-        audioRef.current?.pause();
+        channelRef.current?.pauseWithEchoTail();
         setPlaying(false);
       }),
     [label],
   );
 
-  const ensurePlayer = () => {
-    if (tune.audioUrl) {
-      if (!audioRef.current) {
-        audioRef.current = new Audio(tune.audioUrl);
-        audioRef.current.onended = () => setPlaying(false);
-      }
-      return audioRef.current;
-    }
-    if (!playerRef.current) {
-      playerRef.current = new SynthTunePlayer(tune.seed, tune.durationSec);
-      playerRef.current.gain.gain.value = volume * crossGain;
-      playerRef.current.rate = pitch;
-    }
-    return playerRef.current;
-  };
-
   const togglePlay = () => {
-    const player = ensurePlayer();
+    const channel = channelRef.current;
+    if (!channel) return;
     if (playing) {
-      player.pause(); // guarda o ponto: o próximo play retoma daqui
+      channel.pauseWithEchoTail(); // pausa com leve eco dub; play retoma daqui
       setPlaying(false);
     } else {
       claimAudioFocus('decks');
-      if (player instanceof HTMLAudioElement) void player.play();
-      else player.play();
+      channel.play();
       setPlaying(true);
     }
   };
 
   const rewind = () => {
-    const player = ensurePlayer();
-    playRewind(); // volta de trás pra frente com cauda de eco
+    const channel = channelRef.current;
+    if (!channel) return;
+    playDeckRewind(); // volta de trás pra frente com cauda no eco dos decks
     setRewinding(true);
     window.setTimeout(() => setRewinding(false), 550);
     // Para no início: não retoma sozinho, a pessoa dá play de novo.
-    player.pause();
-    if (player instanceof HTMLAudioElement) player.currentTime = 0;
-    else player.seek(0);
+    channel.pauseNow();
+    channel.seek(0);
     setPlaying(false);
     setPosition(0);
   };
 
   const seek = (sec: number) => {
-    const player = ensurePlayer();
-    if (player instanceof HTMLAudioElement) player.currentTime = sec;
-    else player.seek(sec);
+    channelRef.current?.seek(sec);
     setPosition(sec);
   };
 
+  const maxSec = Math.max(duration, 0);
   return (
     <section className="deck" aria-label={`Deck ${label}`}>
       <div className="deck-head">
         <span className="deck-label">{label}</span>
         <div className="deck-track">
-          <strong>{tune.title}</strong>
-          <small>{tune.artist}</small>
+          <strong>{tune?.title ?? 'Nenhuma tune'}</strong>
+          <small>{tune?.artist ?? 'Carregue da Biblioteca'}</small>
         </div>
       </div>
       <div
-        className={`deck-disc${playing ? ' is-spinning' : ''}${rewinding ? ' is-rewinding' : ''}`}
+        className={`deck-disc${tune ? '' : ' deck-disc--empty'}${playing ? ' is-spinning' : ''}${rewinding ? ' is-rewinding' : ''}`}
         style={
-          tune.coverUrl
+          tune?.coverUrl
             ? {
                 backgroundImage: `url(${tune.coverUrl})`,
                 backgroundSize: 'cover',
                 backgroundPosition: 'center',
               }
-            : {
-                background: `conic-gradient(from 20deg, hsl(${tune.coverHue} 70% 45%), #111 40%, hsl(${tune.coverHue} 70% 35%) 70%, #111)`,
-              }
+            : tune
+              ? {
+                  background: `conic-gradient(from 20deg, hsl(${tune.coverHue} 70% 45%), #111 40%, hsl(${tune.coverHue} 70% 35%) 70%, #111)`,
+                }
+              : undefined
         }
         aria-hidden="true"
       >
@@ -192,6 +190,7 @@ function Deck({ label, tune, crossGain }: { label: 'A' | 'B'; tune: Tune; crossG
           type="button"
           className="round-btn"
           onClick={rewind}
+          disabled={!tune}
           aria-label={`Rewind do Deck ${label} (volta ao início com eco)`}
         >
           <RewindIcon size={20} />
@@ -200,25 +199,27 @@ function Deck({ label, tune, crossGain }: { label: 'A' | 'B'; tune: Tune; crossG
           type="button"
           className="round-btn round-btn--big round-btn--accent"
           onClick={togglePlay}
+          disabled={!tune}
           aria-label={playing ? `Pausar Deck ${label}` : `Tocar Deck ${label}`}
         >
           {playing ? <PauseIcon size={24} /> : <PlayIcon size={24} />}
         </button>
       </div>
-      <span className="deck-time">
-        {formatTime(position)} / {formatTime(tune.durationSec)}
-      </span>
-      <label className="slider-row">
-        <span>Posição</span>
+      <label className="deck-progress">
         <input
           type="range"
           min={0}
-          max={tune.durationSec}
-          value={Math.min(position, tune.durationSec)}
+          max={maxSec || 1}
+          step={0.1}
+          value={Math.min(position, maxSec || 1)}
+          disabled={!tune}
           onChange={(e) => seek(Number(e.target.value))}
-          aria-label={`Posição da tune no Deck ${label}`}
+          aria-label={`Progresso da tune no Deck ${label}`}
         />
       </label>
+      <span className="deck-time">
+        {formatTime(position)} / {formatTime(maxSec)}
+      </span>
       <label className="slider-row">
         Volume
         <input
@@ -250,13 +251,13 @@ function Deck({ label, tune, crossGain }: { label: 'A' | 'B'; tune: Tune; crossG
 const SIRENS: { kind: SirenKind; label: string }[] = [
   { kind: 'dub', label: 'Dub Siren' },
   { kind: 'classic', label: 'Classic Siren' },
-  { kind: 'space', label: 'Sweep Siren' },
+  { kind: 'sweep', label: 'Sweep Siren' },
   { kind: 'horn', label: 'Air Horn' },
 ];
 
 const SAMPLES: { kind: SampleKind; label: string }[] = [
   { kind: 'rewind', label: 'Rewind' },
-  { kind: 'laser', label: 'Laser' },
+  { kind: 'drop', label: 'Drop' },
   { kind: 'boom', label: 'Boom' },
   { kind: 'subdrop', label: 'Sub Drop' },
   { kind: 'apito', label: 'Apito' },
@@ -268,8 +269,16 @@ const SAMPLES: { kind: SampleKind; label: string }[] = [
 
 function SirensView({ hidden }: { hidden: boolean }) {
   const { showToast, me, customSirens, addCustomSiren, removeCustomSiren } = useApp();
-  const [mode, setMode] = useState<'hold' | 'toggle'>('hold');
   const [active, setActive] = useState<Set<string>>(new Set());
+  // Duração da cauda de eco das sirenes (só a rota das sirenes sente).
+  const [echoSec, setEchoSec] = useState<number>(() => {
+    const saved = Number(window.localStorage.getItem('zonadub-siren-echo-sec'));
+    return Number.isFinite(saved) && saved >= 0.2 && saved <= 3 ? saved : getSirenEchoDuration();
+  });
+  useEffect(() => {
+    setSirenEchoDuration(echoSec);
+    window.localStorage.setItem('zonadub-siren-echo-sec', String(echoSec));
+  }, [echoSec]);
   const stoppers = useRef<Map<string, () => void>>(new Map());
   // Buffers decodificados das sirenes salvas no store (audioUrl), por id.
   const [sirenBuffers, setSirenBuffers] = useState<Record<string, AudioBuffer>>({});
@@ -297,14 +306,26 @@ function SirensView({ hidden }: { hidden: boolean }) {
     stoppers.current.set(id, stop);
     setActive((prev) => new Set(prev).add(id));
   };
+  // Padrão único: segurar pra tocar, soltar pra parar (com cauda de eco).
+  // Pointer capture garante o soltar mesmo se o dedo sair do pad.
   const padHandlers = (id: string, start: () => (() => void) | null) => ({
-    onPointerDown: () => {
-      if (mode === 'hold') startOne(id, start);
-      else if (active.has(id)) stopSiren(id);
-      else startOne(id, start);
+    onPointerDown: (e: React.PointerEvent<HTMLButtonElement>) => {
+      e.preventDefault();
+      e.currentTarget.setPointerCapture(e.pointerId);
+      startOne(id, start);
     },
-    onPointerUp: () => mode === 'hold' && stopSiren(id),
-    onPointerLeave: () => mode === 'hold' && stopSiren(id),
+    onPointerUp: () => stopSiren(id),
+    onPointerCancel: () => stopSiren(id),
+    onKeyDown: (e: React.KeyboardEvent) => {
+      if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) {
+        e.preventDefault();
+        startOne(id, start);
+      }
+    },
+    onKeyUp: (e: React.KeyboardEvent) => {
+      if (e.key === ' ' || e.key === 'Enter') stopSiren(id);
+    },
+    onBlur: () => stopSiren(id),
     onContextMenu: (e: React.MouseEvent) => e.preventDefault(),
   });
   const stopAll = () => {
@@ -313,6 +334,20 @@ function SirensView({ hidden }: { hidden: boolean }) {
     variableRef.current = null;
     setXyActive(false);
   };
+
+  // Janela perdeu o foco / aba oculta: nada fica tocando sozinho.
+  useEffect(() => {
+    const onHidden = () => {
+      if (document.hidden) stopAll();
+    };
+    window.addEventListener('blur', stopAll);
+    document.addEventListener('visibilitychange', onHidden);
+    return () => {
+      window.removeEventListener('blur', stopAll);
+      document.removeEventListener('visibilitychange', onHidden);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     const stoppersMap = stoppers.current;
@@ -323,7 +358,7 @@ function SirensView({ hidden }: { hidden: boolean }) {
   }, []);
 
   // Baixa e decodifica o áudio das sirenes salvas (URL do Storage com
-  // Firebase, data URL no demo) pra tocar no pad. Cada id tenta uma vez;
+  // Cloudinary) pra tocar no pad. Cada id tenta uma vez;
   // a recém-importada já entra com buffer pronto e não baixa de novo.
   useEffect(() => {
     customSirens.forEach((siren) => {
@@ -333,7 +368,7 @@ function SirensView({ hidden }: { hidden: boolean }) {
         try {
           const response = await fetch(siren.audioUrl);
           if (!response.ok) throw new Error('download falhou');
-          const buffer = await audioContext().decodeAudioData(await response.arrayBuffer());
+          const buffer = await decodeSirenBytes(await response.arrayBuffer());
           setSirenBuffers((prev) => ({ ...prev, [siren.id]: buffer }));
         } catch {
           showToast(`Não consegui carregar a sirene “${siren.name}”.`);
@@ -348,13 +383,13 @@ function SirensView({ hidden }: { hidden: boolean }) {
     try {
       let buffer: AudioBuffer;
       try {
-        buffer = await decodeAudioFile(pendingSiren.file);
+        buffer = await decodeSirenFile(pendingSiren.file);
       } catch {
         showToast('Não consegui ler esse áudio. Tenta outro arquivo.');
         return;
       }
       const name = pendingSiren.name.trim() || fileBaseName(pendingSiren.file);
-      // Com Firebase sobe pro Storage e salva a URL no store; no demo,
+      // Sobe pelo Cloudinary e salva a URL no store;
       // o mesmo caminho com data URL local.
       let audioUrl: string;
       try {
@@ -394,38 +429,21 @@ function SirensView({ hidden }: { hidden: boolean }) {
 
   return (
     <section className="sirens mixer-part" aria-label="Sirenes e samples" hidden={hidden}>
-      <div className="mixer-section-head">
-        <h2 className="page-title">Sirenes</h2>
-        <button type="button" className="btn btn--danger btn--small" onClick={stopAll}>
-          Parar tudo
-        </button>
-      </div>
-      <div className="segmented" role="tablist" aria-label="Como tocar a sirene">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={mode === 'hold'}
-          className={mode === 'hold' ? 'is-active' : ''}
-          onClick={() => {
-            stopAll();
-            setMode('hold');
-          }}
-        >
-          Segurar pra tocar
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={mode === 'toggle'}
-          className={mode === 'toggle' ? 'is-active' : ''}
-          onClick={() => {
-            stopAll();
-            setMode('toggle');
-          }}
-        >
-          Toque liga/desliga
-        </button>
-      </div>
+      <h2 className="page-title">Sirenes</h2>
+      <p className="sirens-hint">Segure o pad pra tocar · solte pra parar</p>
+      <label className="siren-echo-config">
+        <span>Duração do eco</span>
+        <input
+          type="range"
+          min={0.2}
+          max={3}
+          step={0.1}
+          value={echoSec}
+          onChange={(e) => setEchoSec(Number(e.target.value))}
+          aria-label="Duração do eco das sirenes, em segundos"
+        />
+        <span className="siren-echo-value">{echoSec.toFixed(1).replace('.', ',')}s</span>
+      </label>
 
       <div className="siren-pads">
         {SIRENS.map(({ kind, label }) => (
@@ -533,6 +551,12 @@ function SirensView({ hidden }: { hidden: boolean }) {
             variableRef.current = null;
             setXyActive(false);
           }}
+          onPointerCancel={() => {
+            variableRef.current?.stop();
+            variableRef.current = null;
+            setXyActive(false);
+          }}
+          onContextMenu={(e) => e.preventDefault()}
         >
           <span className="xy-marker" style={{ left: `${xyPos.x}%`, top: `${xyPos.y}%` }} />
           <span className="xy-hint">← grave • agudo → • força pra cima</span>
@@ -546,8 +570,9 @@ function SirensView({ hidden }: { hidden: boolean }) {
             <button
               key={kind}
               type="button"
-              className="sample-pad"
-              onClick={() => playSample(kind)}
+              className={`sample-pad${active.has(`sample-${kind}`) ? ' is-active' : ''}`}
+              aria-pressed={active.has(`sample-${kind}`)}
+              {...padHandlers(`sample-${kind}`, () => startSample(kind))}
             >
               {label}
             </button>
@@ -578,8 +603,8 @@ export default function MixerPage() {
     setSendTarget,
   } = useApp();
   const libraryPlayer = useLibraryPlayer();
-  const [deckA, setDeckA] = useState<Tune>(demoTunes[0]);
-  const [deckB, setDeckB] = useState<Tune>(demoTunes[2]);
+  const [deckA, setDeckA] = useState<Tune | null>(null);
+  const [deckB, setDeckB] = useState<Tune | null>(null);
   const [crossfader, setCrossfader] = useState(0);
   const [echo, setEcho] = useState(0.35);
   const [libraryTab, setLibraryTab] = useState<'mine' | 'saved' | 'foryou' | 'playlists'>('saved');
@@ -598,18 +623,19 @@ export default function MixerPage() {
       : null;
 
   const library = useMemo(() => {
+    // Só tunes reais: importadas, salvas, recomendadas do feed e playlists.
+    // Tune sem arquivo (audioUrl) não entra na biblioteca.
     const source =
       libraryTab === 'playlists'
         ? (selectedPlaylist?.tunes ?? [])
         : libraryTab === 'mine'
-        ? importedTunes
-        : libraryTab === 'saved'
-          ? savedTunes.length
+          ? importedTunes
+          : libraryTab === 'saved'
             ? savedTunes
-            : demoTunes.slice(0, 2)
-          : // Para você: tunes recomendadas do feed; demo completa se faltar.
-            [...recommendedTunes, ...demoTunes];
-    const unique = [...new Map(source.map((t) => [t.id, t])).values()];
+            : recommendedTunes;
+    const unique = [...new Map(source.map((t) => [t.id, t])).values()].filter(
+      (t) => t.audioUrl,
+    );
     const q = normalizeSearch(query);
     return unique.filter((t) => !q || normalizeSearch(`${t.title} ${t.artist}`).includes(q));
   }, [libraryTab, selectedPlaylist, importedTunes, savedTunes, recommendedTunes, query]);
@@ -619,7 +645,7 @@ export default function MixerPage() {
     setImportingTune(true);
     try {
       // Com Firebase sobe pro Storage antes de entrar na biblioteca;
-      // no demo segue data URL local, como antes. (Sem capa neste fluxo.)
+      // (Sem capa neste fluxo.)
       let audioUrl: string;
       try {
         audioUrl = await uploadOrDataUrl(me?.uid, 'tunes', pendingTune.file);
@@ -715,7 +741,7 @@ export default function MixerPage() {
               value={echo}
               onChange={(e) => {
                 setEcho(Number(e.target.value));
-                setEchoAmount(Number(e.target.value));
+                setDeckEchoAmount(Number(e.target.value));
               }}
               aria-label="Intensidade do eco de dub"
             />
@@ -1022,7 +1048,9 @@ export default function MixerPage() {
           <p className="muted">
             {libraryTab === 'mine'
               ? 'Nenhuma tune importada ainda. Importa uma do celular aqui em cima.'
-              : 'Nenhuma tune aqui ainda.'}
+              : libraryTab === 'saved'
+                ? 'Nenhuma tune salva ainda. Salva uma tune do feed pra ela aparecer aqui.'
+                : 'Nada pra você ainda. Quando o pessoal postar tunes, elas aparecem aqui.'}
           </p>
         )}
         {libraryTab === 'playlists' && selectedPlaylist && library.length === 0 && (
