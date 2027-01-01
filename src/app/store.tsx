@@ -494,7 +494,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
       openColetivo: (id) => {
         setColetivoId(id);
         setConversationId(null);
-        if (id) window.scrollTo({ top: 0 });
+        // Abrir um coletivo sempre leva para a aba Coletivos com o perfil
+        // dele aberto (ex.: foto do coletivo fixado no perfil).
+        if (id) {
+          setProfileUid(null);
+          setTabState('coletivos');
+          window.scrollTo({ top: 0 });
+        }
       },
       conversationId,
       openConversation: (id) => {
