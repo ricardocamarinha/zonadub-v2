@@ -1,10 +1,11 @@
 import { isFirebaseConfigured } from '../services/firebase/env';
+import { compressAudioFile, needsAudioCompression } from './audioCompress';
 import { compressImage } from './image';
 
 export type UploadFolder = 'photos' | 'videos' | 'tunes' | 'flyers' | 'profile';
 
-/** Progresso real do envio, 0–100. */
-export type UploadProgress = (percent: number) => void;
+/** Progresso real, 0–100, com a etapa atual (comprimindo ou enviando). */
+export type UploadProgress = (percent: number, stage?: 'compress' | 'upload') => void;
 
 const cloudName = import.meta.env.VITE_CLOUDINARY_CLOUD_NAME?.trim();
 const uploadPreset = import.meta.env.VITE_CLOUDINARY_UPLOAD_PRESET?.trim();
@@ -15,11 +16,11 @@ export const isCloudinaryConfigured = Boolean(
 );
 
 /**
- * Limites claros por tipo: música/foto/vídeo gigantes pesam o site, a
- * cota gratuita e o celular de quem ouve. Acima do limite, o envio nem
- * começa e a mensagem diz o tamanho máximo.
+ * Limites claros por tipo. Música aceita arquivo bem mais pesado (100 MB)
+ * porque comprime no aparelho pra MP3 128 kbps antes de subir; foto/vídeo
+ * gigantes pesam o site e a cota. Acima do limite, nem começa.
  */
-export const UPLOAD_LIMITS_MB = { image: 10, audio: 20, video: 50 } as const;
+export const UPLOAD_LIMITS_MB = { image: 10, audio: 100, video: 50 } as const;
 
 export function uploadLimitError(file: File): string | null {
   const kind = file.type.startsWith('image/')
@@ -33,7 +34,9 @@ export function uploadLimitError(file: File): string | null {
   const limitMb = UPLOAD_LIMITS_MB[kind];
   if (file.size <= limitMb * 1024 * 1024) return null;
   const label = kind === 'image' ? 'Foto' : kind === 'audio' ? 'Música' : 'Vídeo';
-  return `${label} muito grande: o máximo é ${limitMb} MB. Tenta um arquivo menor.`;
+  return kind === 'audio'
+    ? `Música muito grande: o máximo é ${limitMb} MB (a gente comprime antes de enviar).`
+    : `${label} muito grande: o máximo é ${limitMb} MB. Tenta um arquivo menor.`;
 }
 
 /** No Cloudinary, áudio sobe como "video"; o resto segue o tipo do arquivo. */
@@ -106,20 +109,49 @@ function uploadToCloudinary(
  * se pedido. Sem modo real/usuário, devolve null e quem chamou decide o
  * comportamento local (data URL ou URL de objeto, como sempre foi).
  */
+/**
+ * Prepara o arquivo antes de subir: imagem comprime se pedido; música
+ * pesada vira MP3 128 kbps no aparelho (progresso na etapa 'compress').
+ * Falha na compressão devolve o original — entrega segue leve no Cloudinary.
+ */
+async function prepareFile(
+  file: File,
+  compress: boolean,
+  onProgress?: UploadProgress,
+): Promise<File> {
+  if (needsAudioCompression(file)) {
+    onProgress?.(0, 'compress');
+    const light = await compressAudioFile(file, (percent) => onProgress?.(percent, 'compress'));
+    onProgress?.(0, 'upload');
+    return light;
+  }
+  return compress ? compressImage(file) : file;
+}
+
 async function uploadReal(
   uid: string | null | undefined,
   folder: UploadFolder,
   file: File,
   compress: boolean,
   onProgress?: UploadProgress,
-): Promise<string | null> {
+): Promise<{ url: string | null; file: File }> {
   const limitError = uploadLimitError(file);
   if (limitError) throw new Error(limitError);
-  if (!isFirebaseConfigured || !uid) return null;
-  const finalFile = compress ? await compressImage(file) : file;
-  if (isCloudinaryConfigured) return uploadToCloudinary(uid, folder, finalFile, onProgress);
-  const storage = await import('../services/firebase/storage');
-  return storage.uploadUserFile(uid, folder, finalFile, onProgress);
+  const finalFile = await prepareFile(file, compress, onProgress);
+  if (!isFirebaseConfigured || !uid) {
+    // Sem modo real: quem chamou usa o arquivo já leve localmente.
+    return { url: null, file: finalFile };
+  }
+  const uploadProgress: UploadProgress = (percent) => onProgress?.(percent, 'upload');
+  const url = isCloudinaryConfigured
+    ? await uploadToCloudinary(uid, folder, finalFile, uploadProgress)
+    : await (await import('../services/firebase/storage')).uploadUserFile(
+        uid,
+        folder,
+        finalFile,
+        uploadProgress,
+      );
+  return { url, file: finalFile };
 }
 
 /** Sem usuário logado: data URL local (persiste no aparelho). */
@@ -130,10 +162,10 @@ export async function uploadOrDataUrl(
   compress = false,
   onProgress?: UploadProgress,
 ): Promise<string> {
-  const uploaded = await uploadReal(uid, folder, file, compress, onProgress);
-  if (uploaded) return uploaded;
-  onProgress?.(100);
-  return readAsDataUrl(file);
+  const { url, file: finalFile } = await uploadReal(uid, folder, file, compress, onProgress);
+  if (url) return url;
+  onProgress?.(100, 'upload');
+  return readAsDataUrl(finalFile);
 }
 
 /** Sem usuário logado: URL local do arquivo (some ao recarregar). */
@@ -144,8 +176,8 @@ export async function uploadMedia(
   compress = false,
   onProgress?: UploadProgress,
 ): Promise<string> {
-  const uploaded = await uploadReal(uid, folder, file, compress, onProgress);
-  if (uploaded) return uploaded;
-  onProgress?.(100);
-  return URL.createObjectURL(file);
+  const { url, file: finalFile } = await uploadReal(uid, folder, file, compress, onProgress);
+  if (url) return url;
+  onProgress?.(100, 'upload');
+  return URL.createObjectURL(finalFile);
 }

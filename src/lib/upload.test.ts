@@ -19,9 +19,9 @@ describe('cloudinaryResourceType', () => {
 describe('uploadLimitError', () => {
   const sized = (type: string, mb: number) =>
     new File([new Uint8Array(mb * 1024 * 1024)], 'arquivo', { type });
-  it('música acima de 20 MB é recusada com o limite na mensagem', () => {
-    expect(uploadLimitError(sized('audio/mpeg', 21))).toContain('20 MB');
-    expect(uploadLimitError(sized('audio/mpeg', 5))).toBeNull();
+  it('música pesada é aceita (comprime no aparelho); acima de 100 MB recusa', () => {
+    expect(uploadLimitError(sized('audio/mpeg', 60))).toBeNull();
+    expect(uploadLimitError(sized('audio/wav', 101))).toContain('100 MB');
   });
   it('foto acima de 10 MB e vídeo acima de 50 MB são recusados', () => {
     expect(uploadLimitError(sized('image/jpeg', 11))).toContain('10 MB');
