@@ -750,6 +750,7 @@ function ChatView({ conversationId }: { conversationId: string }) {
     me,
     posts,
     openConversation,
+    markConversationRead,
     sendChatMessage,
     openProfile,
     onlineUids,
@@ -767,9 +768,15 @@ function ChatView({ conversationId }: { conversationId: string }) {
   useEffect(() => {
     const vv = window.visualViewport;
     if (!vv) return;
+    let baseline = vv.height;
     const update = () => {
+      baseline = Math.max(baseline, vv.height);
+      // O Chrome desloca a área visível (offsetTop) quando o teclado sobe:
+      // sem acompanhar esse deslocamento, a caixa de mensagem flutua no
+      // meio da tela com um vazio embaixo (print do Ricardo).
       document.documentElement.style.setProperty('--chat-vh', `${vv.height}px`);
-      setKeyboardOpen(window.innerHeight - vv.height > 120);
+      document.documentElement.style.setProperty('--chat-offset', `${vv.offsetTop}px`);
+      setKeyboardOpen(baseline - vv.height > 120);
     };
     update();
     vv.addEventListener('resize', update);
@@ -778,8 +785,16 @@ function ChatView({ conversationId }: { conversationId: string }) {
       vv.removeEventListener('resize', update);
       vv.removeEventListener('scroll', update);
       document.documentElement.style.removeProperty('--chat-vh');
+      document.documentElement.style.removeProperty('--chat-offset');
     };
   }, []);
+
+  // Conversa aberta na tela = lida: marca de novo a cada mensagem nova
+  // para o outro lado ver o visualizado na hora.
+  useEffect(() => {
+    if (messageCount > 0) markConversationRead(conversationId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [conversationId, messageCount]);
 
   // Ao abrir a conversa e ao enviar/receber, rola para a última mensagem.
   useEffect(() => {
@@ -856,7 +871,21 @@ function ChatView({ conversationId }: { conversationId: string }) {
               ) : (
                 <p>{message.text}</p>
               )}
-              <small>{message.timeLabel}</small>
+              <small className="chat-meta">
+                {message.timeLabel}
+                {mine &&
+                  (conv.otherLastReadMs && (message.createdMs ?? 0) <= conv.otherLastReadMs ? (
+                    <span className="chat-seen" aria-label="Visualizado">
+                      {' '}
+                      ✓✓
+                    </span>
+                  ) : (
+                    <span className="chat-sent" aria-label="Enviado">
+                      {' '}
+                      ✓
+                    </span>
+                  ))}
+              </small>
             </div>
           );
         })}
@@ -978,7 +1007,7 @@ export function ColetivosPage() {
           <button
             key={coletivo.id}
             type="button"
-            className="list-row"
+            className="list-row coletivo-container"
             onClick={() => openColetivo(coletivo.id)}
           >
             <ColetivoAvatar
