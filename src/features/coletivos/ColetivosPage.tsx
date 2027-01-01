@@ -510,7 +510,7 @@ function ColetivoDetail({ coletivo }: { coletivo: Coletivo }) {
         <>
           {/* Barra de criar só pra quem já está dentro do grupo (membro);
               fora/não-membro não vê barra de postar. */}
-          {isMember && <CreateBar coletivoId={coletivo.id} />}
+          {isMember && <CreateBar coletivoId={coletivo.id} dividerAbove />}
 
           {coletivoPosts.length === 0 && <p className="muted empty-note">Nenhum post ainda.</p>}
           {coletivoPosts.map((post) => (
