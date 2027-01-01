@@ -20,6 +20,7 @@ import {
 import '../../styles/area-mixer.css';
 import { formatTime, normalizeSearch } from '../../lib/format';
 import { uploadOrDataUrl } from '../../lib/upload';
+import { lightAudioUrl, lightImageUrl } from '../../lib/media';
 import type { Tune } from '../../types';
 import {
   BookmarkIcon,
@@ -36,6 +37,7 @@ import {
 import { PlaylistCover } from '../../components/PlaylistUI';
 import { LibraryPlayerCard } from '../../components/LibraryPlayer';
 import { UploadArea } from '../../components/UploadArea';
+import { UploadProgress } from '../../components/UploadProgress';
 
 function fileBaseName(file: File): string {
   return file.name.replace(/\.[^.]+$/, '').trim() || 'Sem título';
@@ -171,7 +173,7 @@ function Deck({
         style={
           tune?.coverUrl
             ? {
-                backgroundImage: `url(${tune.coverUrl})`,
+                backgroundImage: `url(${lightImageUrl(tune.coverUrl, 400)})`,
                 backgroundSize: 'cover',
                 backgroundPosition: 'center',
               }
@@ -285,6 +287,8 @@ function SirensView({ hidden }: { hidden: boolean }) {
   const sirenLoadAttempted = useRef<Set<string>>(new Set());
   const [pendingSiren, setPendingSiren] = useState<{ file: File; name: string } | null>(null);
   const [importingSiren, setImportingSiren] = useState(false);
+  const importingSirenRef = useRef(false);
+  const [sirenUpload, setSirenUpload] = useState<number | null>(null);
   const [freq, setFreq] = useState(440);
   const [xyActive, setXyActive] = useState(false);
   const [xyPos, setXyPos] = useState({ x: 50, y: 50 });
@@ -366,7 +370,8 @@ function SirensView({ hidden }: { hidden: boolean }) {
       sirenLoadAttempted.current.add(siren.id);
       void (async () => {
         try {
-          const response = await fetch(siren.audioUrl);
+          let response = await fetch(lightAudioUrl(siren.audioUrl) ?? siren.audioUrl);
+          if (!response.ok) response = await fetch(siren.audioUrl);
           if (!response.ok) throw new Error('download falhou');
           const buffer = await decodeSirenBytes(await response.arrayBuffer());
           setSirenBuffers((prev) => ({ ...prev, [siren.id]: buffer }));
@@ -378,7 +383,8 @@ function SirensView({ hidden }: { hidden: boolean }) {
   }, [customSirens, sirenBuffers, showToast]);
 
   const handleAddSiren = async () => {
-    if (!pendingSiren || importingSiren) return;
+    if (!pendingSiren || importingSirenRef.current) return;
+    importingSirenRef.current = true;
     setImportingSiren(true);
     try {
       let buffer: AudioBuffer;
@@ -393,9 +399,10 @@ function SirensView({ hidden }: { hidden: boolean }) {
       // o mesmo caminho com data URL local.
       let audioUrl: string;
       try {
-        audioUrl = await uploadOrDataUrl(me?.uid, 'tunes', pendingSiren.file);
-      } catch {
-        showToast('Não consegui enviar a sirene. Tenta de novo.');
+        setSirenUpload(0);
+        audioUrl = await uploadOrDataUrl(me?.uid, 'tunes', pendingSiren.file, false, setSirenUpload);
+      } catch (error) {
+        showToast(error instanceof Error ? error.message : 'Não consegui enviar a sirene.');
         return;
       }
       const id = nextId('siren');
@@ -405,7 +412,9 @@ function SirensView({ hidden }: { hidden: boolean }) {
       setPendingSiren(null);
       showToast(`Sirene “${name}” adicionada!`);
     } finally {
+      importingSirenRef.current = false;
       setImportingSiren(false);
+      setSirenUpload(null);
     }
   };
 
@@ -513,6 +522,9 @@ function SirensView({ hidden }: { hidden: boolean }) {
                 autoFocus
               />
             </label>
+            {sirenUpload !== null && (
+              <UploadProgress label="Enviando sirene" percent={sirenUpload} />
+            )}
             <div className="mixer-import-actions">
               <button type="submit" className="btn btn--primary" disabled={importingSiren}>
                 {importingSiren ? 'Adicionando…' : 'Adicionar sirene'}
@@ -613,6 +625,8 @@ export default function MixerPage() {
   const [query, setQuery] = useState('');
   const [pendingTune, setPendingTune] = useState<{ file: File; title: string } | null>(null);
   const [importingTune, setImportingTune] = useState(false);
+  const importingTuneRef = useRef(false);
+  const [tuneUpload, setTuneUpload] = useState<number | null>(null);
 
   const visiblePlaylists = playlists.filter(
     (pl) => pl.ownerUid === me?.uid || savedPlaylistIds.has(pl.id),
@@ -641,16 +655,18 @@ export default function MixerPage() {
   }, [libraryTab, selectedPlaylist, importedTunes, savedTunes, recommendedTunes, query]);
 
   const addImportedTune = async () => {
-    if (!pendingTune || importingTune) return;
+    if (!pendingTune || importingTuneRef.current) return;
+    importingTuneRef.current = true;
     setImportingTune(true);
     try {
       // Com Firebase sobe pro Storage antes de entrar na biblioteca;
       // (Sem capa neste fluxo.)
       let audioUrl: string;
       try {
-        audioUrl = await uploadOrDataUrl(me?.uid, 'tunes', pendingTune.file);
-      } catch {
-        showToast('Não consegui enviar a tune. Tenta de novo.');
+        setTuneUpload(0);
+        audioUrl = await uploadOrDataUrl(me?.uid, 'tunes', pendingTune.file, false, setTuneUpload);
+      } catch (error) {
+        showToast(error instanceof Error ? error.message : 'Não consegui enviar a tune.');
         return;
       }
       const durationSec = await audioDurationSec(audioUrl);
@@ -671,7 +687,9 @@ export default function MixerPage() {
     } catch {
       showToast('Não consegui ler esse áudio. Tenta outro arquivo.');
     } finally {
+      importingTuneRef.current = false;
       setImportingTune(false);
+      setTuneUpload(null);
     }
   };
 
@@ -817,6 +835,9 @@ export default function MixerPage() {
                 autoFocus
               />
             </label>
+            {tuneUpload !== null && (
+              <UploadProgress label="Enviando música" percent={tuneUpload} />
+            )}
             <div className="mixer-import-actions">
               <button type="submit" className="btn btn--primary" disabled={importingTune}>
                 {importingTune ? 'Importando…' : 'Adicionar à biblioteca'}
@@ -988,7 +1009,7 @@ export default function MixerPage() {
               }}
             >
               {tune.coverUrl ? (
-                <img loading="lazy" decoding="async" className="venue-thumb tune-thumb-img" src={tune.coverUrl} alt="" />
+                <img loading="lazy" decoding="async" className="venue-thumb tune-thumb-img" src={lightImageUrl(tune.coverUrl, 200)} alt="" />
               ) : (
                 <span
                   className="venue-thumb"
