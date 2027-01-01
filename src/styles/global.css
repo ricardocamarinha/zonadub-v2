@@ -837,7 +837,7 @@ button.list-row:hover,
   align-items: center;
   gap: 10px;
   padding: 14px 16px 16px;
-  /* Sem risca aqui: a única divisória é a borda de cima do primeiro post. */
+  /* Sem risca aqui: a divisória é a .create-divider abaixo do criar. */
 }
 .composer-actions {
   flex: 1;
@@ -3833,20 +3833,32 @@ button:active {
   width: 100%;
   border-radius: inherit;
   transform-origin: left;
-  background: linear-gradient(90deg, var(--green), var(--yellow) 50%, var(--red));
+  /* Degradê reggae em ciclo fechado (começa e termina no verde): o tile
+     emenda nele mesmo, então o loop não salta de cor ao reiniciar. */
+  background: linear-gradient(
+    90deg,
+    var(--green),
+    var(--yellow) 25%,
+    var(--red) 50%,
+    var(--yellow) 75%,
+    var(--green)
+  );
   background-size: 200% 100%;
+  background-repeat: repeat-x;
   /* Preenchimento controlado pelo progresso real (scaleX inline): uma vez
-     até 100%, sem voltar. Só o degradê reggae flui de forma linear. */
+     até 100%, sem voltar. Só o degradê reggae flui, leve e contínuo. */
   transform: scaleX(0);
   transition: transform 0.12s linear;
-  animation: loading-bar-flow 2.4s linear infinite;
+  animation: loading-bar-flow 4.8s linear infinite;
 }
 @keyframes loading-bar-flow {
+  /* Com background-size de 200%, ir até 200% desloca exatamente um tile
+     inteiro: o fim do ciclo é idêntico ao começo, sem salto de cor. */
   from {
     background-position: 0% 50%;
   }
   to {
-    background-position: 100% 50%;
+    background-position: 200% 50%;
   }
 }
 .loading-curiosity {
@@ -4147,13 +4159,13 @@ html[data-theme='dark'] .zd-tiles-light .leaflet-tile {
   }
 }
 
-/* ---------- Criar abaixo da risquinha divisória (Home e perfil) ---------- */
+/* ---------- Risquinha divisória abaixo do criar (Home e perfil) ---------- */
 .create-divider {
   border-top: 1px solid var(--border);
 }
-/* A risca subiu pra cima do criar: o 1º post não repete a divisória. */
-.page--home .create-bar + section .post:first-child,
-.page--profile .create-bar + .post {
+/* A risquinha já separa o criar dos posts: o 1º post não repete a divisória. */
+.page--home .create-divider + section .post:first-child,
+.page--profile .create-divider + .post {
   border-top: none;
 }
 
