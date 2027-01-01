@@ -18,6 +18,7 @@ import {
 import { flyerPriceLabel, normalizeSearch } from '../../lib/format';
 import { formatClock, hasTemporaryPin, isTemporaryPinActive } from '../../lib/flyerEvent';
 import { GeocodeError, geocodeAddress } from '../../lib/geocode';
+import { addTileLayerWithFallback } from '../../lib/mapTiles';
 import { uploadOrDataUrl } from '../../lib/upload';
 import { isFirebaseConfigured } from '../../services/firebase/env';
 import type { Flyer, Venue, Zone } from '../../types';
@@ -62,7 +63,6 @@ export default function MapPage() {
     setLocationSharing,
   } = useApp();
   const mapRef = useRef<L.Map | null>(null);
-  const tileRef = useRef<L.TileLayer | null>(null);
   const markersRef = useRef<Map<string, L.Marker>>(new Map());
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [selected, setSelected] = useState<Venue | null>(null);
@@ -136,46 +136,14 @@ export default function MapPage() {
     return () => window.clearInterval(id);
   }, [flyers]);
 
+  // Tiles grátis com fallback em cadeia (CARTO → OSM → OSM subdomínios;
+  // MapTiler na frente se houver chave): sem tela branca, e se a rede do
+  // aparelho falhar em todos, tenta de novo sozinho (src/lib/mapTiles.ts).
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
-    tileRef.current?.remove();
     setTilesFailed(false);
-    const maptilerKey = import.meta.env.VITE_MAPTILER_KEY as string | undefined;
-    const dark = theme === 'dark';
-    const primaryUrl = maptilerKey
-      ? `https://api.maptiler.com/maps/${dark ? 'dataviz-dark' : 'streets-v2'}/{z}/{x}/{y}.png?key=${maptilerKey}`
-      : `https://{s}.basemaps.cartocdn.com/${dark ? 'dark_all' : 'light_all'}/{z}/{x}/{y}{r}.png`;
-    let errors = 0;
-    let fellBack = false;
-    const layer = L.tileLayer(primaryUrl, {
-      maxZoom: 20,
-      subdomains: 'abcd',
-      attribution: maptilerKey
-        ? '© MapTiler © OpenStreetMap'
-        : '© OpenStreetMap © CARTO',
-    });
-    // Se o provedor principal falhar (rede/VPN/bloqueio no aparelho),
-    // troca para os tiles padrão do OpenStreetMap em vez de tela branca.
-    layer.on('tileerror', () => {
-      errors += 1;
-      if (fellBack || errors < 4) return;
-      fellBack = true;
-      layer.remove();
-      const fallback = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-        maxZoom: 19,
-        attribution: '© OpenStreetMap',
-      });
-      let fallbackErrors = 0;
-      fallback.on('tileerror', () => {
-        fallbackErrors += 1;
-        if (fallbackErrors >= 4) setTilesFailed(true);
-      });
-      fallback.addTo(map);
-      tileRef.current = fallback;
-    });
-    layer.addTo(map);
-    tileRef.current = layer;
+    return addTileLayerWithFallback(map, theme, setTilesFailed);
   }, [theme]);
 
   useEffect(() => {
