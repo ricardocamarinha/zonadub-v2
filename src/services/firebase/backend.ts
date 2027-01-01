@@ -218,8 +218,27 @@ export function subscribeBackend(
        'likes', 'reposts', 'saves', 'blocked', 'hiddenFrom']
     : ['users', 'posts', 'coletivos', 'flyers'];
 
-  const emit = () => {
+  // Não-essenciais para a primeira tela (playlists, presença, notificações,
+  // tunes/sirenes importadas, conversas) só assinam depois que o essencial
+  // carregou (ou em 1,5s, o que vier primeiro): abertura mais leve sem
+  // piscar estado errado do que a Home mostra.
+  let cancelled = false;
+  let deferredDone = false;
+  const deferred: (() => void)[] = [];
+  const runDeferred = () => {
+    if (deferredDone || cancelled) return;
+    deferredDone = true;
+    deferred.splice(0).forEach((fn) => fn());
+  };
+  const deferTimer = window.setTimeout(runDeferred, 1500);
+  const defer = (fn: () => void) => {
+    if (deferredDone) fn();
+    else deferred.push(fn);
+  };
+
+  const emitNow = () => {
     state.initialLoaded = requiredKeys.every((k) => loadedKeys.has(k));
+    if (state.initialLoaded) runDeferred();
     state.posts = rawPosts
       .map((p) => ({
         ...p,
@@ -265,6 +284,17 @@ export function subscribeBackend(
       .sort((a, b) => b.updatedAt - a.updatedAt);
     onState({ ...state });
   };
+  // Snapshots chegam em rajada na abertura: junta tudo num emit só por
+  // microtask em vez de re-renderizar o app a cada listener.
+  let emitScheduled = false;
+  const emit = () => {
+    if (emitScheduled) return;
+    emitScheduled = true;
+    queueMicrotask(() => {
+      emitScheduled = false;
+      if (!cancelled) emitNow();
+    });
+  };
 
   const watch = (
     q: Parameters<typeof onSnapshot>[0],
@@ -284,6 +314,8 @@ export function subscribeBackend(
       ),
     );
   };
+
+  const watchLater: typeof watch = (q, handler, key) => defer(() => watch(q, handler, key));
 
   watch(collection(firestore, 'users'), (snap) => {
     state.usersLoaded = true;
@@ -330,10 +362,10 @@ export function subscribeBackend(
       memberUids: (d.data().memberUids as string[]) ?? [],
     }));
   }, 'coletivos');
-  watch(collection(firestore, 'playlists'), (snap) => {
+  watchLater(collection(firestore, 'playlists'), (snap) => {
     state.playlists = snap.docs.map((d) => ({ ...(d.data() as Omit<Playlist, 'id'>), id: d.id }));
   });
-  if (meUid) watch(query(collection(firestore, 'presence'), where('online', '==', true)), (snap) => {
+  if (meUid) watchLater(query(collection(firestore, 'presence'), where('online', '==', true)), (snap) => {
     const cutoff = Date.now() - 90_000;
     onlineUids = new Set(
       snap.docs.filter((d) => (millis(d.data(), 'lastSeen') ?? 0) > cutoff).map((d) => d.id),
@@ -348,7 +380,7 @@ export function subscribeBackend(
     idSet('likes', (ids) => (myLikes = ids));
     idSet('reposts', (ids) => (myReposts = ids));
     idSet('saves', (ids) => (mySaves = ids));
-    idSet('savedPlaylists', (ids) => (state.savedPlaylistIds = ids));
+    defer(() => idSet('savedPlaylists', (ids) => (state.savedPlaylistIds = ids)));
     idSet('blocked', (ids) => (state.blocked = ids));
     idSet('hiddenFrom', (ids) => (state.hiddenFrom = ids));
     // Solicitações que eu fiz ficam em users/{alvo}/followRequests/{eu}:
@@ -359,7 +391,7 @@ export function subscribeBackend(
       },
       'followRequested',
     );
-    watch(query(mine('notifications'), orderBy('createdAt', 'desc'), limit(100)), (snap) => {
+    watchLater(query(mine('notifications'), orderBy('createdAt', 'desc'), limit(100)), (snap) => {
       state.notifications = snap.docs.map((d) => {
         const data = d.data();
         return {
@@ -369,17 +401,17 @@ export function subscribeBackend(
         };
       });
     });
-    watch(query(mine('importedTunes'), orderBy('createdAt', 'desc')), (snap) => {
+    watchLater(query(mine('importedTunes'), orderBy('createdAt', 'desc')), (snap) => {
       state.importedTunes = snap.docs.map((d) => ({ ...(d.data() as Omit<Tune, 'id'>), id: d.id }));
     });
-    watch(query(mine('customSirens'), orderBy('createdAt', 'desc')), (snap) => {
+    watchLater(query(mine('customSirens'), orderBy('createdAt', 'desc')), (snap) => {
       state.customSirens = snap.docs.map((d) => ({
         id: d.id,
         name: d.data().name as string,
         audioUrl: d.data().audioUrl as string,
       }));
     });
-    watch(
+    watchLater(
       query(
         collection(firestore, 'conversations'),
         where('participantUids', 'array-contains', meUid),
@@ -439,6 +471,8 @@ export function subscribeBackend(
   }
 
   return () => {
+    cancelled = true;
+    window.clearTimeout(deferTimer);
     if (errorTimer) window.clearTimeout(errorTimer);
     unsubs.forEach((u) => u());
     messageUnsubs.forEach((u) => u());
@@ -662,6 +696,26 @@ export async function setPostHideFlag(
 ): Promise<void> {
   const firestore = requireDb();
   await updateDoc(doc(firestore, 'posts', postId), { [field]: value });
+}
+
+/** Exclui o post de verdade: doc, comentários e relações próprias; contador -1. */
+export async function deletePostDoc(meUid: string, post: Post): Promise<void> {
+  const firestore = requireDb();
+  // Comentários reais do servidor (id otimista local não existe lá e
+  // derrubaria o batch inteiro nas regras).
+  const commentsSnap = await getDocs(collection(firestore, 'posts', post.id, 'comments'));
+  const batch = writeBatch(firestore);
+  commentsSnap.docs.forEach((d) => batch.delete(d.ref));
+  // Relações de outras pessoas (likes/reposts/saves delas) não são
+  // apagáveis pelas regras e ficam órfãs sem efeito: o post some do feed.
+  batch.delete(doc(firestore, 'users', meUid, 'likes', post.id));
+  batch.delete(doc(firestore, 'users', meUid, 'reposts', post.id));
+  batch.delete(doc(firestore, 'users', meUid, 'saves', post.id));
+  batch.delete(doc(firestore, 'posts', post.id));
+  await batch.commit();
+  await bestEffort(() =>
+    updateDoc(doc(firestore, 'users', post.authorUid), { postsCount: increment(-1) }),
+  );
 }
 
 /* ---------------- coletivos / locais / flyers / playlists ---------------- */
