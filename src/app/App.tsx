@@ -1,9 +1,10 @@
-import { Suspense, lazy, useEffect, useState, type ComponentType } from 'react';
+import { Suspense, lazy, useEffect, useRef, useState, type ComponentType } from 'react';
 import { BottomNav } from '../components/BottomNav';
 import { Header } from '../components/Header';
 import { LibraryPlayerBar } from '../components/LibraryPlayer';
 import { HomePage } from '../features/home/HomePage';
 import { useSkeleton } from '../hooks/useSkeleton';
+import { BOOT_DATA_TIMEOUT_MS, bootFinished, bootProgress } from '../lib/bootGate';
 import { CURIOSITIES } from '../data/curiosities';
 import { useApp } from './store';
 
@@ -54,7 +55,7 @@ function LazySheet({ open, component: Component }: { open: boolean; component: C
  * (ou o serviço está indisponível), é só isto que aparece — nunca a tela de
  * deslogado piscando para quem já está logado.
  */
-function SessionGate({ unavailable }: { unavailable: boolean }) {
+function SessionGate({ unavailable, progress = 0 }: { unavailable: boolean; progress?: number }) {
   // Uma curiosidade do blog a cada abertura: o tempo de carregar é o
   // tempo de ler rapidinho. Sorteada uma vez por montagem da tela.
   const [curiosity] = useState(
@@ -83,8 +84,17 @@ function SessionGate({ unavailable }: { unavailable: boolean }) {
             </>
           ) : (
             <>
-              <div className="loading-bar" aria-hidden="true">
-                <div className="loading-bar-fill" />
+              <div
+                className="loading-bar"
+                role="progressbar"
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={Math.round(progress)}
+              >
+                <div
+                  className="loading-bar-fill"
+                  style={{ transform: `scaleX(${progress / 100})` }}
+                />
               </div>
               <div className="loading-curiosity">
                 <strong>{curiosity.title}</strong>
@@ -110,6 +120,45 @@ function Skeleton() {
   );
 }
 
+
+/**
+ * Portão de abertura: segura a tela de carregamento até a barrinha
+ * preencher 100% UMA vez E auth + dados iniciais estarem prontos — aí o
+ * sistema já aparece correto (sem piscar "Seguir" de quem já segue, sem
+ * coletivo/posts em estado intermediário). Se os dados demorarem, a barra
+ * segura perto do fim; timeout de segurança nunca trava a abertura.
+ */
+function useBootGate(ready: boolean): { booted: boolean; progress: number } {
+  const [booted, setBooted] = useState(false);
+  const [progress, setProgress] = useState(0);
+  const startRef = useRef<number | null>(null);
+  const readyAtRef = useRef<number | null>(null);
+  const readyRef = useRef(ready);
+  readyRef.current = ready;
+
+  useEffect(() => {
+    if (booted) return;
+    if (startRef.current === null) startRef.current = performance.now();
+    let raf = 0;
+    const tick = () => {
+      const elapsed = performance.now() - (startRef.current ?? performance.now());
+      if (readyRef.current && readyAtRef.current === null) readyAtRef.current = elapsed;
+      setProgress(bootProgress(elapsed, readyAtRef.current));
+      if (bootFinished(elapsed, readyAtRef.current)) {
+        setProgress(100);
+        // Um instante em 100% antes de revelar tudo já carregado.
+        window.setTimeout(() => setBooted(true), 140);
+        return;
+      }
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [booted]);
+
+  return { booted, progress };
+}
+
 export function App() {
   const {
     tab,
@@ -120,8 +169,24 @@ export function App() {
     createKind,
     playlistTune,
     authStatus,
+    dataReady,
   } = useApp();
   const loading = useSkeleton(tab);
+
+  // Segurança: se algum snapshot inicial nunca chegar (rede/index), revela
+  // mesmo assim depois do timeout — nunca trava na tela de carregamento.
+  const [dataTimedOut, setDataTimedOut] = useState(false);
+  useEffect(() => {
+    if (authStatus === 'loading' || dataReady) return;
+    const id = window.setTimeout(() => setDataTimedOut(true), BOOT_DATA_TIMEOUT_MS);
+    return () => window.clearTimeout(id);
+  }, [authStatus, dataReady]);
+
+  const bootReady =
+    authStatus === 'unconfigured' ||
+    authStatus === 'error' ||
+    (authStatus !== 'loading' && (dataReady || dataTimedOut));
+  const { booted, progress } = useBootGate(bootReady);
 
   // Depois que a Home já abriu e o aparelho está ocioso, baixa as abas
   // secundárias em segundo plano: trocar de aba fica instantâneo sem
@@ -150,9 +215,11 @@ export function App() {
     return () => window.clearTimeout(id);
   }, [authStatus]);
 
-  if (authStatus === 'loading') return <SessionGate unavailable={false} />;
-  if (authStatus === 'unconfigured' || authStatus === 'error') {
-    return <SessionGate unavailable />;
+  if (!booted) {
+    if (authStatus === 'unconfigured' || authStatus === 'error') {
+      return <SessionGate unavailable />;
+    }
+    return <SessionGate unavailable={false} progress={progress} />;
   }
 
   return (

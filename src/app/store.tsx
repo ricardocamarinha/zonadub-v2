@@ -57,6 +57,12 @@ interface AppStore {
   theme: Theme;
   toggleTheme: () => void;
   authStatus: AuthStatus;
+  /**
+   * Snapshots iniciais prontos (perfil, posts, coletivos, flyers e, logado,
+   * following/likes/etc.): a tela de carregamento só revela o sistema
+   * depois disso, sem piscar estados intermediários errados.
+   */
+  dataReady: boolean;
   /** Uid da sessão Firebase (null deslogado); `me` é o perfil desse uid. */
   meUid: string | null;
   me: UserProfile | null;
@@ -208,6 +214,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [theme, setTheme] = useState<Theme>('dark');
   // Estado inicial vazio real: tudo só aparece quando o backend emite.
   const [authStatus, setAuthStatus] = useState<AuthStatus>(CONFIGURED ? 'loading' : 'unconfigured');
+  const [dataReady, setDataReady] = useState(false);
   const [users, setUsers] = useState<Record<string, UserProfile>>({});
   const [meUid, setMeUid] = useState<string | null>(null);
   const [posts, setPosts] = useState<Post[]>([]);
@@ -349,7 +356,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
           clearSessionTimer();
           // Mesmo uid já assinado: nada muda (sem voltar para 'loading').
           if (!firstResolution && uid === subscribedUidRef.current) return;
-          if (uid !== subscribedUidRef.current) resetPersonalState();
+          if (uid !== subscribedUidRef.current) {
+            resetPersonalState();
+            setDataReady(false);
+          }
           subscribedUidRef.current = uid;
           meUidRef.current = uid;
           if (!uid) {
@@ -392,6 +402,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
               setSavedPlaylistIds(state.savedPlaylistIds);
               setImportedTunes(state.importedTunes);
               setCustomSirens(state.customSirens);
+              if (state.initialLoaded) setDataReady(true);
               if (uid && state.usersLoaded) {
                 clearSessionTimer();
                 setAuthStatus('signed-in');
@@ -499,6 +510,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       theme,
       toggleTheme,
       authStatus,
+      dataReady,
       meUid,
       me,
       users,
@@ -1295,6 +1307,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       theme,
       toggleTheme,
       authStatus,
+      dataReady,
       me,
       users,
       posts,
