@@ -1,11 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLibraryPlayer } from '../../app/libraryPlayer';
-import { nextId, useApp } from '../../app/store';
+import { useApp } from '../../app/store';
 import { claimAudioFocus, registerAudioFocus } from '../../lib/audio';
 import {
   DeckChannel,
   decodeSirenBytes,
-  decodeSirenFile,
   getSirenEchoDuration,
   playDeckRewind,
   setDeckEchoAmount,
@@ -19,7 +18,6 @@ import {
 } from '../../lib/mixerAudio';
 import '../../styles/area-mixer.css';
 import { formatTime, normalizeSearch } from '../../lib/format';
-import { uploadOrDataUrl } from '../../lib/upload';
 import { lightAudioUrl, lightImageUrl } from '../../lib/media';
 import type { Tune } from '../../types';
 import {
@@ -29,6 +27,7 @@ import {
   DotsIcon,
   PauseIcon,
   PlayIcon,
+  PlusIcon,
   RewindIcon,
   MusicIcon,
   SearchIcon,
@@ -39,7 +38,6 @@ import {
 import { PlaylistCover } from '../../components/PlaylistUI';
 import { LibraryPlayerCard } from '../../components/LibraryPlayer';
 import { UploadArea } from '../../components/UploadArea';
-import { UploadProgress } from '../../components/UploadProgress';
 
 function fileBaseName(file: File): string {
   return file.name.replace(/\.[^.]+$/, '').trim() || 'Sem título';
@@ -259,12 +257,12 @@ const SAMPLES: { kind: SampleKind; label: string }[] = [
 ];
 
 function SirensView({ hidden }: { hidden: boolean }) {
-  const { showToast, me, customSirens, addCustomSiren, removeCustomSiren } = useApp();
+  const { showToast, customSirens, removeCustomSiren, importCustomSound } = useApp();
   const [active, setActive] = useState<Set<string>>(new Set());
   // Duração da cauda de eco das sirenes (só a rota das sirenes sente).
   const [echoSec, setEchoSec] = useState<number>(() => {
     const saved = Number(window.localStorage.getItem('zonadub-siren-echo-sec'));
-    return Number.isFinite(saved) && saved >= 0.2 && saved <= 3 ? saved : getSirenEchoDuration();
+    return Number.isFinite(saved) && saved >= 0.2 && saved <= 5 ? saved : getSirenEchoDuration();
   });
   useEffect(() => {
     setSirenEchoDuration(echoSec);
@@ -274,10 +272,13 @@ function SirensView({ hidden }: { hidden: boolean }) {
   // Buffers decodificados das sirenes salvas no store (audioUrl), por id.
   const [sirenBuffers, setSirenBuffers] = useState<Record<string, AudioBuffer>>({});
   const sirenLoadAttempted = useRef<Set<string>>(new Set());
-  const [pendingSiren, setPendingSiren] = useState<{ file: File; name: string } | null>(null);
-  const [importingSiren, setImportingSiren] = useState(false);
-  const importingSirenRef = useRef(false);
-  const [sirenUpload, setSirenUpload] = useState<{ percent: number; label: string } | null>(null);
+  // Importar abre pelo botão "Adicionar sirene/sample" ao lado do título;
+  // o envio roda no store (segundo plano), trocar de aba não cancela.
+  const [pendingSound, setPendingSound] = useState<{
+    kind: 'siren' | 'sample';
+    file: File | null;
+    name: string;
+  } | null>(null);
   const [freq, setFreq] = useState(440);
   const [xyActive, setXyActive] = useState(false);
   const [xyPos, setXyPos] = useState({ x: 50, y: 50 });
@@ -371,52 +372,97 @@ function SirensView({ hidden }: { hidden: boolean }) {
     });
   }, [customSirens, sirenBuffers, showToast]);
 
-  const handleAddSiren = async () => {
-    if (!pendingSiren || importingSirenRef.current) return;
-    importingSirenRef.current = true;
-    setImportingSiren(true);
-    try {
-      let buffer: AudioBuffer;
-      try {
-        buffer = await decodeSirenFile(pendingSiren.file);
-      } catch {
-        showToast('Não consegui ler esse áudio. Tenta outro arquivo.');
-        return;
-      }
-      const name = pendingSiren.name.trim() || fileBaseName(pendingSiren.file);
-      // Sobe pelo Cloudinary e salva a URL no store;
-      // o mesmo caminho com data URL local.
-      let audioUrl: string;
-      try {
-        setSirenUpload({ percent: 0, label: 'Enviando sirene' });
-        audioUrl = await uploadOrDataUrl(me?.uid, 'tunes', pendingSiren.file, false, (percent, stage) =>
-          setSirenUpload({
-            percent,
-            label: stage === 'compress' ? 'Comprimindo pra ficar leve' : 'Enviando sirene',
-          }),
-        );
-      } catch (error) {
-        showToast(error instanceof Error ? error.message : 'Não consegui enviar a sirene.');
-        return;
-      }
-      const id = nextId('siren');
-      sirenLoadAttempted.current.add(id);
-      setSirenBuffers((prev) => ({ ...prev, [id]: buffer }));
-      addCustomSiren({ id, name, audioUrl });
-      setPendingSiren(null);
-      showToast(`Sirene “${name}” adicionada!`);
-    } finally {
-      importingSirenRef.current = false;
-      setImportingSiren(false);
-      setSirenUpload(null);
-    }
+  const handleAddSound = () => {
+    if (!pendingSound?.file) return;
+    const name = pendingSound.name.trim() || fileBaseName(pendingSound.file);
+    importCustomSound(pendingSound.file, name, pendingSound.kind);
+    setPendingSound(null);
   };
 
-  const handleRemoveSiren = (siren: { id: string; name: string }) => {
+  const handleRemoveSiren = (siren: { id: string; name: string; kind?: 'siren' | 'sample' }) => {
     stopSiren(siren.id);
     removeCustomSiren(siren.id);
-    showToast(`Sirene “${siren.name}” excluída.`);
+    showToast(`${siren.kind === 'sample' ? 'Sample' : 'Sirene'} “${siren.name}” excluído.`);
   };
+
+  const mySirens = customSirens.filter((x) => x.kind !== 'sample');
+  const mySamples = customSirens.filter((x) => x.kind === 'sample');
+
+  const importForm = (kind: 'siren' | 'sample') =>
+    pendingSound?.kind === kind ? (
+      <section
+        aria-label={kind === 'sample' ? 'Importar meu sample' : 'Importar minha sirene'}
+        className="mixer-import"
+      >
+        <UploadArea
+          accept="audio/*"
+          kind="audio"
+          hint={kind === 'sample' ? 'Importar sample do celular' : 'Importar sirene do celular'}
+          file={pendingSound.file}
+          onRemove={() => setPendingSound({ ...pendingSound, file: null })}
+          onFile={(file) => setPendingSound({ kind, file, name: fileBaseName(file) })}
+        />
+        {pendingSound.file && (
+          <form
+            className="form mixer-import-form"
+            onSubmit={(e) => {
+              e.preventDefault();
+              handleAddSound();
+            }}
+          >
+            <label>
+              {kind === 'sample' ? 'Nome do sample' : 'Nome da sirene'}
+              <input
+                value={pendingSound.name}
+                onChange={(e) => setPendingSound({ ...pendingSound, name: e.target.value })}
+                required
+                autoFocus
+              />
+            </label>
+            <div className="mixer-import-actions">
+              <button type="submit" className="btn btn--primary">
+                {kind === 'sample' ? 'Adicionar sample' : 'Adicionar sirene'}
+              </button>
+              <button
+                type="button"
+                className="btn btn--ghost"
+                onClick={() => setPendingSound(null)}
+              >
+                Cancelar
+              </button>
+            </div>
+          </form>
+        )}
+      </section>
+    ) : null;
+
+  const customPad = (siren: (typeof customSirens)[number], sample: boolean) => (
+    <div key={siren.id} className="custom-siren">
+      <button
+        type="button"
+        className={`${sample ? 'sample-pad' : 'siren-pad siren-pad--custom'}${active.has(siren.id) ? ' is-active' : ''}`}
+        aria-pressed={active.has(siren.id)}
+        {...padHandlers(siren.id, () => {
+          const buffer = sirenBuffers[siren.id];
+          if (!buffer) {
+            showToast('Áudio ainda carregando…');
+            return null;
+          }
+          return startImportedSiren(buffer);
+        })}
+      >
+        {siren.name}
+      </button>
+      <button
+        type="button"
+        className="custom-siren-remove"
+        aria-label={`Excluir ${sample ? 'sample' : 'sirene'} ${siren.name}`}
+        onClick={() => handleRemoveSiren(siren)}
+      >
+        ×
+      </button>
+    </div>
+  );
 
   const handleXy = (e: React.PointerEvent<HTMLDivElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
@@ -432,14 +478,27 @@ function SirensView({ hidden }: { hidden: boolean }) {
 
   return (
     <section className="sirens mixer-part" aria-label="Sirenes e samples" hidden={hidden}>
-      <h2 className="page-title">Sirenes</h2>
+      <div className="sirens-head">
+        <h2 className="page-title">Sirenes</h2>
+        <button
+          type="button"
+          className="btn btn--ghost btn--small sirens-add-btn"
+          onClick={() =>
+            setPendingSound((prev) =>
+              prev?.kind === 'siren' ? null : { kind: 'siren', file: null, name: '' },
+            )
+          }
+        >
+          Adicionar sirene <PlusIcon size={16} />
+        </button>
+      </div>
       <p className="sirens-hint">Segure o pad pra tocar · solte pra parar</p>
       <label className="siren-echo-config">
         <span>Duração do eco</span>
         <input
           type="range"
           min={0.2}
-          max={3}
+          max={5}
           step={0.1}
           value={echoSec}
           onChange={(e) => setEchoSec(Number(e.target.value))}
@@ -448,94 +507,10 @@ function SirensView({ hidden }: { hidden: boolean }) {
         <span className="siren-echo-value">{echoSec.toFixed(1).replace('.', ',')}s</span>
       </label>
 
-      <div className="siren-pads">
-        {SIRENS.map(({ kind, label }) => (
-          <button
-            key={kind}
-            type="button"
-            className={`siren-pad${active.has(kind) ? ' is-active' : ''}`}
-            aria-pressed={active.has(kind)}
-            {...padHandlers(kind, () => startSiren(kind))}
-          >
-            {label}
-          </button>
-        ))}
-        {customSirens.map((siren) => (
-          <div key={siren.id} className="custom-siren">
-            <button
-              type="button"
-              className={`siren-pad siren-pad--custom${active.has(siren.id) ? ' is-active' : ''}`}
-              aria-pressed={active.has(siren.id)}
-              {...padHandlers(siren.id, () => {
-                const buffer = sirenBuffers[siren.id];
-                if (!buffer) {
-                  showToast('Sirene ainda carregando…');
-                  return null;
-                }
-                return startImportedSiren(buffer);
-              })}
-            >
-              {siren.name}
-            </button>
-            <button
-              type="button"
-              className="custom-siren-remove"
-              aria-label={`Excluir sirene ${siren.name}`}
-              onClick={() => handleRemoveSiren(siren)}
-            >
-              ×
-            </button>
-          </div>
-        ))}
-      </div>
+      {importForm('siren')}
 
-      <section aria-label="Importar minha sirene" className="mixer-import">
-        <h3 className="section-label">Minha sirene</h3>
-        <UploadArea
-          accept="audio/*"
-          kind="audio"
-          hint="Importar sirene do celular"
-          file={pendingSiren?.file ?? null}
-          onRemove={() => setPendingSiren(null)}
-          onFile={(file) => setPendingSiren({ file, name: fileBaseName(file) })}
-        />
-        {pendingSiren && (
-          <form
-            className="form mixer-import-form"
-            onSubmit={(e) => {
-              e.preventDefault();
-              void handleAddSiren();
-            }}
-          >
-            <label>
-              Nome da sirene
-              <input
-                value={pendingSiren.name}
-                onChange={(e) => setPendingSiren({ ...pendingSiren, name: e.target.value })}
-                required
-                autoFocus
-              />
-            </label>
-            {sirenUpload !== null && (
-              <UploadProgress label={sirenUpload.label} percent={sirenUpload.percent} />
-            )}
-            <div className="mixer-import-actions">
-              <button type="submit" className="btn btn--primary" disabled={importingSiren}>
-                {importingSiren ? 'Adicionando…' : 'Adicionar sirene'}
-              </button>
-              <button
-                type="button"
-                className="btn btn--ghost"
-                onClick={() => setPendingSiren(null)}
-                disabled={importingSiren}
-              >
-                Cancelar
-              </button>
-            </div>
-          </form>
-        )}
-      </section>
-
+      {/* 1º: sirene variável. 2º: sirenes pré-selecionadas (+ importadas).
+          Abaixo: samples pré-selecionados (+ importados). */}
       <section aria-label="Sirene de frequência variável">
         <h3 className="section-label">
           Sirene variável — {freq} Hz {xyActive ? '(tocando)' : ''}
@@ -569,8 +544,37 @@ function SirensView({ hidden }: { hidden: boolean }) {
         </div>
       </section>
 
+      <div className="siren-pads">
+        {SIRENS.map(({ kind, label }) => (
+          <button
+            key={kind}
+            type="button"
+            className={`siren-pad${active.has(kind) ? ' is-active' : ''}`}
+            aria-pressed={active.has(kind)}
+            {...padHandlers(kind, () => startSiren(kind))}
+          >
+            {label}
+          </button>
+        ))}
+        {mySirens.map((siren) => customPad(siren, false))}
+      </div>
+
       <section aria-label="Samples">
-        <h3 className="section-label">Samples</h3>
+        <div className="sirens-head">
+          <h3 className="section-label sirens-samples-title">Samples</h3>
+          <button
+            type="button"
+            className="btn btn--ghost btn--small sirens-add-btn"
+            onClick={() =>
+              setPendingSound((prev) =>
+                prev?.kind === 'sample' ? null : { kind: 'sample', file: null, name: '' },
+              )
+            }
+          >
+            Adicionar sample <PlusIcon size={16} />
+          </button>
+        </div>
+        {importForm('sample')}
         <div className="sample-grid">
           {SAMPLES.map(({ kind, label }) => (
             <button
@@ -583,6 +587,7 @@ function SirensView({ hidden }: { hidden: boolean }) {
               {label}
             </button>
           ))}
+          {mySamples.map((siren) => customPad(siren, true))}
         </div>
       </section>
     </section>
