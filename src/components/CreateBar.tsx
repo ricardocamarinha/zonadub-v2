@@ -10,11 +10,11 @@ import { ImageIcon, MusicIcon, TextIcon, TicketIcon } from './icons';
  */
 export function CreateBar({
   coletivoId,
-  dividerBelow = false,
+  dividerAbove = false,
 }: {
   coletivoId?: string;
-  /** Risquinha divisória abaixo da área de criar (Home e perfil). */
-  dividerBelow?: boolean;
+  /** Risquinha divisória acima da área de criar (Home e coletivo). */
+  dividerAbove?: boolean;
 }) {
   const { me, setCreateKind } = useApp();
   if (!me) return null;
@@ -22,6 +22,7 @@ export function CreateBar({
     setCreateKind(kind, coletivoId ?? null);
   return (
     <>
+      {dividerAbove && <div className="create-divider" aria-hidden="true" />}
       <section aria-label="Criar publicação" className="create-bar">
         <Avatar name={me.name} hue={me.bannerHue} photoUrl={me.photoUrl} size={38} />
         <div className="composer-actions" role="group" aria-label="Criar publicação">
@@ -39,7 +40,6 @@ export function CreateBar({
           </button>
         </div>
       </section>
-      {dividerBelow && <div className="create-divider" aria-hidden="true" />}
     </>
   );
 }
