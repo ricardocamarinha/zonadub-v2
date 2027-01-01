@@ -1,13 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
-import { nextId, useApp } from '../app/store';
+import { nextId, useApp, type CreateKind } from '../app/store';
 import { CREDITS_PER_AD, FLYER_COST_CREDITS } from '../services/ads/ads';
 import { eventDateLabel, eventTimeLabel, eventWindow } from '../lib/flyerEvent';
 import { GeocodeError, geocodeAddress } from '../lib/geocode';
 import type { Flyer, Zone } from '../types';
 import { Sheet } from './Sheet';
 import { UploadArea } from './UploadArea';
-import { UploadProgress } from './UploadProgress';
-import { uploadMedia } from '../lib/upload';
+import { uploadMedia, uploadLimitError } from '../lib/upload';
 import { embeddedCoverFile } from '../lib/audioCover';
 import { formatTime } from '../lib/format';
 import { VinylDisc } from './VinylDisc';
@@ -82,6 +81,7 @@ export function CreateSheets() {
     earnCredits,
     spendCredits,
     showToast,
+    setPublishing,
     setTab,
     openColetivo,
   } = useApp();
@@ -92,7 +92,8 @@ export function CreateSheets() {
   const [submitting, setSubmitting] = useState(false);
   const submittingRef = useRef(false);
   const flyerRewardRef = useRef(false);
-  const [upload, setUpload] = useState<{ label: string; percent: number } | null>(null);
+  const createKindRef = useRef(createKind);
+  createKindRef.current = createKind;
   const beginSubmit = (): boolean => {
     if (submittingRef.current) return false;
     submittingRef.current = true;
@@ -103,38 +104,86 @@ export function CreateSheets() {
     submittingRef.current = false;
     setSubmitting(false);
   };
-  /** Upload com barrinha de progresso real embaixo do formulário. */
-  const uploadWithProgress = async (
+  /**
+   * Publicar fecha a folha na hora: compressão/upload seguem em segundo
+   * plano com a barrinha abaixo do header e o post entra sozinho quando
+   * termina. Se der erro, avisa e reabre a folha com tudo preenchido —
+   * nada se perde.
+   */
+  type PublishProgress = (label: string, percent: number) => void;
+  const uploadBg = async (
+    progress: PublishProgress,
     label: string,
     folder: 'photos' | 'videos' | 'tunes',
     file: File,
     compress = false,
-  ): Promise<string> => {
-    setUpload({ label, percent: 0 });
-    try {
-      return await uploadFile(me!.uid, folder, file, compress, (percent, stage) =>
-        setUpload({
-          label: stage === 'compress' ? 'Comprimindo música pra ficar leve' : label,
-          percent,
-        }),
-      );
-    } finally {
-      setUpload(null);
+    from = 0,
+    to = 100,
+  ): Promise<string> =>
+    uploadFile(me!.uid, folder, file, compress, (percent, stage) =>
+      progress(
+        stage === 'compress' ? 'Comprimindo música pra ficar leve' : label,
+        from + (percent / 100) * (to - from),
+      ),
+    );
+  const runPublish = (
+    reopenKind: CreateKind,
+    task: (progress: PublishProgress) => Promise<string>,
+    clear: () => void,
+  ) => {
+    if (!beginSubmit()) {
+      showToast('Espera a publicação anterior terminar.');
+      return;
     }
+    const targetColetivoId = createColetivoId;
+    close();
+    setPublishing({ label: 'Publicando…', percent: 4 });
+    void (async () => {
+      try {
+        const message = await task((label, percent) =>
+          setPublishing({ label, percent: Math.max(4, Math.min(99, percent)) }),
+        );
+        setPublishing({ label: 'Publicado!', percent: 100 });
+        // Só limpa se a pessoa não abriu o criar de novo e já digitou outra coisa.
+        if (createKindRef.current === null) clear();
+        showToast(message);
+      } catch (error) {
+        showToast(
+          error instanceof Error ? error.message : 'Não consegui publicar. Tenta de novo.',
+        );
+        setCreateKind(reopenKind, targetColetivoId);
+      } finally {
+        window.setTimeout(() => setPublishing(null), 450);
+        endSubmit();
+      }
+    })();
   };
-  const uploadOrToast = async (
-    label: string,
-    folder: 'photos' | 'videos' | 'tunes',
-    file: File,
-    compress = false,
-  ): Promise<string | null> => {
-    try {
-      return await uploadWithProgress(label, folder, file, compress);
-    } catch (error) {
-      showToast(error instanceof Error ? error.message : 'Não consegui enviar o arquivo.');
-      return null;
-    }
-  };
+  /** Arquivo escolhido fica local (prévia por object URL); sobe ao publicar. */
+  function pickLocalFile<T extends { url: string }>(
+    set: React.Dispatch<React.SetStateAction<T | null>>,
+    build: (file: File, url: string) => T,
+  ) {
+    return (file: File) => {
+      const limitError = uploadLimitError(file);
+      if (limitError) {
+        showToast(limitError);
+        return;
+      }
+      set((prev) => {
+        if (prev) URL.revokeObjectURL(prev.url);
+        return build(file, URL.createObjectURL(file));
+      });
+    };
+  }
+  function removeLocalFile<T extends { url: string }>(
+    set: React.Dispatch<React.SetStateAction<T | null>>,
+  ) {
+    return () =>
+      set((prev) => {
+        if (prev) URL.revokeObjectURL(prev.url);
+        return null;
+      });
+  }
 
   // post
   const [postText, setPostText] = useState('');
@@ -144,6 +193,7 @@ export function CreateSheets() {
     url: string;
     size: number;
     type: string;
+    file: File;
   } | null>(null);
   // tune
   const [tuneTitle, setTuneTitle] = useState('');
@@ -181,9 +231,12 @@ export function CreateSheets() {
   const [freeUntil, setFreeUntil] = useState('00h');
   const [afterPrice, setAfterPrice] = useState(5);
   const [paidPrice, setPaidPrice] = useState(15);
-  const [flyerImage, setFlyerImage] = useState<{ name: string; url: string; size: number } | null>(
-    null,
-  );
+  const [flyerImage, setFlyerImage] = useState<{
+    name: string;
+    url: string;
+    size: number;
+    file: File;
+  } | null>(null);
   // coletivo
   const [coletivoName, setColetivoName] = useState('');
   const [coletivoDesc, setColetivoDesc] = useState('');
@@ -191,11 +244,13 @@ export function CreateSheets() {
     name: string;
     url: string;
     size: number;
+    file: File;
   } | null>(null);
   const [coletivoBanner, setColetivoBanner] = useState<{
     name: string;
     url: string;
     size: number;
+    file: File;
   } | null>(null);
 
   // Texto digitado no input da Home já entra preenchido no compositor.
@@ -284,10 +339,10 @@ export function CreateSheets() {
     { kind: 'flyer', label: 'Flyer' },
   ];
 
-  const publishFlyer = (flyer: Flyer) => {
-    if (!spendCredits(FLYER_COST_CREDITS)) return false;
+  /** Publica o flyer já pronto; devolve a mensagem de sucesso. */
+  const publishFlyer = (flyer: Flyer, coletivoId: string | null): string => {
     addFlyer(flyer);
-    if (createColetivoId) {
+    if (coletivoId) {
       // Criado de dentro do coletivo: o flyer também entra como post do grupo
       // e a pessoa fica no coletivo vendo o post.
       addPost({
@@ -296,7 +351,7 @@ export function CreateSheets() {
         kind: 'flyer',
         text: '',
         flyer,
-        coletivoId: createColetivoId,
+        coletivoId,
         createdLabel: 'agora',
         likeCount: 0,
         likedByMe: false,
@@ -306,17 +361,12 @@ export function CreateSheets() {
         comments: [],
         sentToColetivo: true,
       });
-      showToast('Flyer publicado no coletivo!');
-      close();
-      return true;
+      return 'Flyer publicado no coletivo!';
     }
-    showToast('Flyer publicado nos Flyers da Semana!');
-    close();
-    setTab('home');
-    return true;
+    return 'Flyer publicado nos Flyers da Semana!';
   };
 
-  const buildFlyer = (coords?: { lat: number; lng: number }): Flyer | null => {
+  const buildFlyer = (imageUrl?: string, coords?: { lat: number; lng: number }): Flyer | null => {
     const window = eventWindow(flyerDate, flyerStartTime, flyerEndTime);
     if (!window) return null;
     const price =
@@ -333,7 +383,7 @@ export function CreateSheets() {
       startsAt: window.startsAt.toISOString(),
       endsAt: window.endsAt.toISOString(),
       price,
-      imageUrl: flyerImage?.url,
+      imageUrl,
     };
     if (locationMode === 'address') {
       // Local fora do mapa: endereço geocodificado vira pin temporário,
@@ -361,40 +411,84 @@ export function CreateSheets() {
   };
 
   const submitFlyer = async () => {
-    if (!beginSubmit()) return;
-    try {
     setFlyerError(null);
-    let coords: { lat: number; lng: number } | undefined;
-    if (locationMode === 'address') {
-      setGeocoding(true);
+    // Sem créditos: fluxo do anúncio continua na folha (geocodifica e
+    // guarda o flyer pendente pra publicar ao receber a recompensa).
+    if (me.credits < FLYER_COST_CREDITS) {
+      if (!beginSubmit()) return;
       try {
-        coords = await geocodeAddress(customAddress, customNeighborhood);
+        let coords: { lat: number; lng: number } | undefined;
+        if (locationMode === 'address') {
+          setGeocoding(true);
+          try {
+            coords = await geocodeAddress(customAddress, customNeighborhood);
+          } catch (error) {
+            setFlyerError(
+              error instanceof GeocodeError
+                ? error.message
+                : 'Não consegui buscar o endereço. Confira e tente de novo.',
+            );
+            return;
+          } finally {
+            setGeocoding(false);
+          }
+        }
+        const imageUrl = flyerImage
+          ? await uploadFile(me.uid, 'photos', flyerImage.file, true)
+          : undefined;
+        const flyer = buildFlyer(imageUrl, coords);
+        if (!flyer) {
+          setFlyerError('Confira a data e os horários do evento.');
+          return;
+        }
+        flyerRewardRef.current = false;
+        setPendingFlyer(flyer);
+        setAdOpen(true);
       } catch (error) {
-        // Endereço não encontrado/sem rede: avisa e não publica pin errado
-        // nem gasta crédito.
-        setFlyerError(
-          error instanceof GeocodeError
-            ? error.message
-            : 'Não consegui buscar o endereço. Confira e tente de novo.',
-        );
-        return;
+        showToast(error instanceof Error ? error.message : 'Não consegui enviar a arte.');
       } finally {
-        setGeocoding(false);
+        endSubmit();
       }
-    }
-    const flyer = buildFlyer(coords);
-    if (!flyer) {
-      setFlyerError('Confira a data e os horários do evento.');
       return;
     }
-    if (!publishFlyer(flyer)) {
-      flyerRewardRef.current = false;
-      setPendingFlyer(flyer);
-      setAdOpen(true);
-    }
-    } finally {
-      endSubmit();
-    }
+    // Com créditos: fecha a folha e publica em segundo plano.
+    const coletivoId = createColetivoId;
+    runPublish(
+      'flyer',
+      async (progress) => {
+        let coords: { lat: number; lng: number } | undefined;
+        if (locationMode === 'address') {
+          progress('Buscando o endereço no mapa', 10);
+          try {
+            coords = await geocodeAddress(customAddress, customNeighborhood);
+          } catch (error) {
+            // Endereço não encontrado/sem rede: avisa, reabre a folha e
+            // não publica pin errado nem gasta crédito.
+            const message =
+              error instanceof GeocodeError
+                ? error.message
+                : 'Não consegui buscar o endereço. Confira e tente de novo.';
+            setFlyerError(message);
+            throw new Error(message);
+          }
+        }
+        const imageUrl = flyerImage
+          ? await uploadBg(progress, 'Enviando arte', 'photos', flyerImage.file, true, 15, 95)
+          : undefined;
+        const flyer = buildFlyer(imageUrl, coords);
+        if (!flyer) throw new Error('Confira a data e os horários do evento.');
+        if (!spendCredits(FLYER_COST_CREDITS)) {
+          throw new Error('Créditos insuficientes para publicar o flyer.');
+        }
+        const message = publishFlyer(flyer, coletivoId);
+        if (!coletivoId) setTab('home');
+        return message;
+      },
+      () => {
+        setFlyerTitle('');
+        removeLocalFile(setFlyerImage)();
+      },
+    );
   };
 
   return (
@@ -418,7 +512,7 @@ export function CreateSheets() {
                 role="tab"
                 aria-selected={createKind === kind}
                 className={createKind === kind ? 'is-active' : ''}
-                disabled={submitting || upload !== null}
+                disabled={submitting}
                 onClick={() => setCreateKind(kind)}
               >
                 {label}
@@ -435,15 +529,12 @@ export function CreateSheets() {
             className="form"
             onSubmit={(e) => {
               e.preventDefault();
-              if (upload !== null) return;
               if ((createKind === 'photo' || createKind === 'video') && !postMedia) {
                 showToast(
                   createKind === 'photo' ? 'Escolha a foto para publicar.' : 'Escolha o vídeo para publicar.',
                 );
                 return;
               }
-              if (!beginSubmit()) return;
-              try {
               const kind =
                 createKind === 'post'
                   ? postMedia
@@ -452,41 +543,52 @@ export function CreateSheets() {
                       : 'photo'
                     : 'text'
                   : createKind;
-              addPost({
-                id: nextId('post'),
-                authorUid: me.uid,
-                kind,
-                text: postText.trim(),
-                mediaHue: me.bannerHue,
-                mediaLabel: postMedia?.name,
-                mediaUrl: postMedia?.url,
-                // Criado de dentro de um coletivo posta no coletivo; senão,
-                // vai pro feed do próprio perfil.
-                coletivoId:
-                  createKind === 'post'
-                    ? postColetivo || undefined
-                    : createColetivoId || undefined,
-                createdLabel: 'agora',
-                likeCount: 0,
-                viewCount: kind === 'video' ? 0 : undefined,
-                likedByMe: false,
-                repostCount: 0,
-                repostedByMe: false,
-                savedByMe: false,
-                comments: [],
-              });
-              setPostText('');
-              setComposerDraft('');
-              setPostMedia(null);
-              close();
-              showToast(
-                createKind !== 'post' && createColetivoId
-                  ? 'Publicado no coletivo!'
-                  : 'Publicado no seu perfil!',
+              const media = postMedia;
+              const coletivoId =
+                createKind === 'post' ? postColetivo || undefined : createColetivoId || undefined;
+              runPublish(
+                createKind,
+                async (progress) => {
+                  const mediaUrl = media
+                    ? await uploadBg(
+                        progress,
+                        kind === 'video' ? 'Enviando vídeo' : 'Enviando foto',
+                        kind === 'video' ? 'videos' : 'photos',
+                        media.file,
+                        kind !== 'video',
+                      )
+                    : undefined;
+                  progress('Publicando…', 97);
+                  addPost({
+                    id: nextId('post'),
+                    authorUid: me.uid,
+                    kind,
+                    text: postText.trim(),
+                    mediaHue: me.bannerHue,
+                    mediaLabel: media?.name,
+                    mediaUrl,
+                    // Criado de dentro de um coletivo posta no coletivo; senão,
+                    // vai pro feed do próprio perfil.
+                    coletivoId,
+                    createdLabel: 'agora',
+                    likeCount: 0,
+                    viewCount: kind === 'video' ? 0 : undefined,
+                    likedByMe: false,
+                    repostCount: 0,
+                    repostedByMe: false,
+                    savedByMe: false,
+                    comments: [],
+                  });
+                  return coletivoId && createKind !== 'post'
+                    ? 'Publicado no coletivo!'
+                    : 'Publicado no seu perfil!';
+                },
+                () => {
+                  setPostText('');
+                  setComposerDraft('');
+                  removeLocalFile(setPostMedia)();
+                },
               );
-              } finally {
-                endSubmit();
-              }
             }}
           >
             {(createKind === 'photo' || createKind === 'video' || createKind === 'post') && (
@@ -504,17 +606,14 @@ export function CreateSheets() {
                   hint={createKind === 'video' ? 'Enviar vídeo' : 'Enviar foto'}
                   file={postMedia}
                   previewUrl={postMedia?.url}
-                  onRemove={() => setPostMedia(null)}
-                  onFile={async (file) => {
-                    const isVideo = file.type.startsWith('video/');
-                    const url = await uploadOrToast(
-                      isVideo ? 'Enviando vídeo' : 'Enviando foto',
-                      isVideo ? 'videos' : 'photos',
-                      file,
-                      !isVideo,
-                    );
-                    if (url) setPostMedia({ name: file.name, url, size: file.size, type: file.type });
-                  }}
+                  onRemove={removeLocalFile(setPostMedia)}
+                  onFile={pickLocalFile(setPostMedia, (file, url) => ({
+                    name: file.name,
+                    url,
+                    size: file.size,
+                    type: file.type,
+                    file,
+                  }))}
                 />
               </div>
             )}
@@ -541,11 +640,10 @@ export function CreateSheets() {
                 </select>
               </label>
             )}
-            {upload && <UploadProgress label={upload.label} percent={upload.percent} />}
             <button
               type="submit"
               className="btn btn--primary btn--block"
-              disabled={submitting || upload !== null}
+              disabled={submitting}
             >
               {submitting ? 'Publicando…' : 'Publicar'}
             </button>
@@ -555,55 +653,62 @@ export function CreateSheets() {
         {createKind === 'tune' && (
           <form
             className="form"
-            onSubmit={async (e) => {
+            onSubmit={(e) => {
               e.preventDefault();
-              if (!beginSubmit()) return;
-              try {
-              const audioUrl = tuneFile
-                ? await uploadWithProgress('Enviando música', 'tunes', tuneFile)
-                : undefined;
-              const coverUrl = tuneCover
-                ? await uploadWithProgress('Enviando capa', 'photos', tuneCover.file, true)
-                : undefined;
-              addPost({
-                id: nextId('post'),
-                authorUid: me.uid,
-                kind: 'tune',
-                text: tuneCaption.trim(),
-                tune: {
-                  id: nextId('tune'),
-                  title: tuneTitle.trim() || 'Tune sem título',
-                  // Sem campo de artista: quem postou assina a tune no card/biblioteca.
-                  artist: me.name,
-                  durationSec: Math.round(tuneDuration) || 200,
-                  seed: Math.floor(Math.random() * 20) + 1,
-                  audioUrl,
-                  coverHue: me.bannerHue,
-                  coverUrl,
+              const coletivoId = createColetivoId;
+              runPublish(
+                'tune',
+                async (progress) => {
+                  const audioUrl = tuneFile
+                    ? await uploadBg(
+                        progress,
+                        'Enviando música',
+                        'tunes',
+                        tuneFile,
+                        false,
+                        0,
+                        tuneCover ? 85 : 97,
+                      )
+                    : undefined;
+                  const coverUrl = tuneCover
+                    ? await uploadBg(progress, 'Enviando capa', 'photos', tuneCover.file, true, 85, 97)
+                    : undefined;
+                  progress('Publicando…', 97);
+                  addPost({
+                    id: nextId('post'),
+                    authorUid: me.uid,
+                    kind: 'tune',
+                    text: tuneCaption.trim(),
+                    tune: {
+                      id: nextId('tune'),
+                      title: tuneTitle.trim() || 'Tune sem título',
+                      // Sem campo de artista: quem postou assina a tune no card/biblioteca.
+                      artist: me.name,
+                      durationSec: Math.round(tuneDuration) || 200,
+                      seed: Math.floor(Math.random() * 20) + 1,
+                      audioUrl,
+                      coverHue: me.bannerHue,
+                      coverUrl,
+                    },
+                    coletivoId: coletivoId || undefined,
+                    createdLabel: 'agora',
+                    likeCount: 0,
+                    likedByMe: false,
+                    repostCount: 0,
+                    repostedByMe: false,
+                    savedByMe: true,
+                    comments: [],
+                  });
+                  return coletivoId ? 'Tune publicada no coletivo!' : 'Tune publicada no seu perfil!';
                 },
-                coletivoId: createColetivoId || undefined,
-                createdLabel: 'agora',
-                likeCount: 0,
-                likedByMe: false,
-                repostCount: 0,
-                repostedByMe: false,
-                savedByMe: true,
-                comments: [],
-              });
-              setTuneTitle('');
-              setTuneCaption('');
-              setTuneFile(null);
-              setCoverFile(null);
-              setTuneDuration(0);
-              close();
-              showToast(createColetivoId ? 'Tune publicada no coletivo!' : 'Tune publicada no seu perfil!');
-              } catch (error) {
-                showToast(
-                  error instanceof Error ? error.message : 'Não consegui publicar a tune.',
-                );
-              } finally {
-                endSubmit();
-              }
+                () => {
+                  setTuneTitle('');
+                  setTuneCaption('');
+                  setTuneFile(null);
+                  setCoverFile(null);
+                  setTuneDuration(0);
+                },
+              );
             }}
           >
             <div className="upload-field">
@@ -702,11 +807,10 @@ export function CreateSheets() {
                 />
               </div>
             )}
-            {upload && <UploadProgress label={upload.label} percent={upload.percent} />}
             <button
               type="submit"
               className="btn btn--primary btn--block"
-              disabled={submitting || upload !== null}
+              disabled={submitting}
             >
               {submitting ? 'Publicando…' : 'Postar tune'}
             </button>
@@ -732,11 +836,13 @@ export function CreateSheets() {
                 hint="Enviar arte do flyer"
                 file={flyerImage}
                 previewUrl={flyerImage?.url}
-                onRemove={() => setFlyerImage(null)}
-                onFile={async (file) => {
-                  const url = await uploadOrToast('Enviando arte', 'photos', file, true);
-                  if (url) setFlyerImage({ name: file.name, url, size: file.size });
-                }}
+                onRemove={removeLocalFile(setFlyerImage)}
+                onFile={pickLocalFile(setFlyerImage, (file, url) => ({
+                  name: file.name,
+                  url,
+                  size: file.size,
+                  file,
+                }))}
               />
             </div>
             <label>
@@ -919,11 +1025,10 @@ export function CreateSheets() {
                 </label>
               )}
             </fieldset>
-            {upload && <UploadProgress label={upload.label} percent={upload.percent} />}
             <button
               type="submit"
               className="btn btn--primary btn--block"
-              disabled={geocoding || submitting || upload !== null}
+              disabled={geocoding || submitting}
             >
               {submitting
                 ? 'Publicando…'
@@ -955,32 +1060,40 @@ export function CreateSheets() {
               className="form"
               onSubmit={(e) => {
                 e.preventDefault();
-                if (upload !== null || !beginSubmit()) return;
-                try {
-                const coletivo = {
-                  id: nextId('coletivo'),
-                  name: coletivoName.trim(),
-                  description: coletivoDesc.trim(),
-                  hue: me.bannerHue,
-                  ownerUid: me.uid,
-                  photoUrl: coletivoPhoto?.url,
-                  bannerUrl: coletivoBanner?.url,
-                  memberUids: [me.uid],
-                  onlineUids: [me.uid],
-                  joinedByMe: true,
-                };
-                addColetivo(coletivo);
-                setColetivoName('');
-                setColetivoDesc('');
-                setColetivoPhoto(null);
-                setColetivoBanner(null);
-                close();
-                setTab('coletivos');
-                openColetivo(coletivo.id);
-                showToast('Coletivo criado!');
-                } finally {
-                  endSubmit();
-                }
+                runPublish(
+                  'coletivo',
+                  async (progress) => {
+                    const photoUrl = coletivoPhoto
+                      ? await uploadBg(progress, 'Enviando foto', 'photos', coletivoPhoto.file, true, 0, coletivoBanner ? 50 : 97)
+                      : undefined;
+                    const bannerUrl = coletivoBanner
+                      ? await uploadBg(progress, 'Enviando banner', 'photos', coletivoBanner.file, true, coletivoPhoto ? 50 : 0, 97)
+                      : undefined;
+                    progress('Criando coletivo…', 97);
+                    const coletivo = {
+                      id: nextId('coletivo'),
+                      name: coletivoName.trim(),
+                      description: coletivoDesc.trim(),
+                      hue: me.bannerHue,
+                      ownerUid: me.uid,
+                      photoUrl,
+                      bannerUrl,
+                      memberUids: [me.uid],
+                      onlineUids: [me.uid],
+                      joinedByMe: true,
+                    };
+                    addColetivo(coletivo);
+                    setTab('coletivos');
+                    openColetivo(coletivo.id);
+                    return 'Coletivo criado!';
+                  },
+                  () => {
+                    setColetivoName('');
+                    setColetivoDesc('');
+                    removeLocalFile(setColetivoPhoto)();
+                    removeLocalFile(setColetivoBanner)();
+                  },
+                );
               }}
             >
               <p className="muted empty-note">
@@ -995,11 +1108,13 @@ export function CreateSheets() {
                   hint="Enviar foto do coletivo"
                   file={coletivoPhoto}
                   previewUrl={coletivoPhoto?.url}
-                  onRemove={() => setColetivoPhoto(null)}
-                  onFile={async (file) => {
-                    const url = await uploadOrToast('Enviando foto', 'photos', file, true);
-                    if (url) setColetivoPhoto({ name: file.name, url, size: file.size });
-                  }}
+                  onRemove={removeLocalFile(setColetivoPhoto)}
+                  onFile={pickLocalFile(setColetivoPhoto, (file, url) => ({
+                    name: file.name,
+                    url,
+                    size: file.size,
+                    file,
+                  }))}
                 />
               </div>
               <div className="upload-field banner-upload">
@@ -1010,11 +1125,13 @@ export function CreateSheets() {
                   hint="Enviar banner do coletivo"
                   file={coletivoBanner}
                   previewUrl={coletivoBanner?.url}
-                  onRemove={() => setColetivoBanner(null)}
-                  onFile={async (file) => {
-                    const url = await uploadOrToast('Enviando banner', 'photos', file, true);
-                    if (url) setColetivoBanner({ name: file.name, url, size: file.size });
-                  }}
+                  onRemove={removeLocalFile(setColetivoBanner)}
+                  onFile={pickLocalFile(setColetivoBanner, (file, url) => ({
+                    name: file.name,
+                    url,
+                    size: file.size,
+                    file,
+                  }))}
                 />
               </div>
               <label>
@@ -1035,11 +1152,10 @@ export function CreateSheets() {
                   placeholder="Qual é a missão do coletivo?"
                 />
               </label>
-              {upload && <UploadProgress label={upload.label} percent={upload.percent} />}
-              <button
+                <button
                 type="submit"
                 className="btn btn--primary btn--block"
-                disabled={submitting || upload !== null}
+                disabled={submitting}
               >
                 {submitting ? 'Criando…' : 'Criar coletivo'}
               </button>
@@ -1056,11 +1172,11 @@ export function CreateSheets() {
             if (pendingFlyer) {
               // +10 do anúncio e −10 do flyer se anulam: saldo fica igual
               // e o flyer entra direto (sem depender do estado atualizado).
-              addFlyer(pendingFlyer);
+              publishFlyer(pendingFlyer, createColetivoId);
               setPendingFlyer(null);
               showToast('Créditos recebidos e flyer publicado!');
               close();
-              setTab('home');
+              if (!createColetivoId) setTab('home');
             } else {
               earnCredits(CREDITS_PER_AD);
               showToast(`+${CREDITS_PER_AD} créditos na conta!`);

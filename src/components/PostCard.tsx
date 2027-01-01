@@ -5,6 +5,9 @@ import { formatCount, formatTime } from '../lib/format';
 import { lightAudioUrl, lightImageUrl, lightVideoUrl } from '../lib/media';
 import type { Post, Tune } from '../types';
 import { Avatar, ColetivoAvatar } from './Avatar';
+import { Sheet } from './Sheet';
+import { coletivoRoleLabel } from '../lib/coletivoRoles';
+import { uploadMedia, uploadLimitError } from '../lib/upload';
 import { SharedFlyerCard } from './FlyerCard';
 import { PlaylistCard } from './PlaylistUI';
 import {
@@ -173,6 +176,8 @@ export const PostCard = memo(function PostCard({ post }: { post: Post }) {
     toggleHideLikes,
     toggleHideViews,
     deletePost,
+    editPost,
+    showToast,
     setPlaylistTune,
     onlineUids,
   } = useApp();
@@ -180,6 +185,11 @@ export const PostCard = memo(function PostCard({ post }: { post: Post }) {
   const [optionsOpen, setOptionsOpen] = useState(false);
   const [confirmUnfollow, setConfirmUnfollow] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [editOpen, setEditOpen] = useState(false);
+  const [editText, setEditText] = useState('');
+  const [editCover, setEditCover] = useState<{ file: File; url: string } | null>(null);
+  const [editSaving, setEditSaving] = useState(false);
+  const editCoverInputRef = useRef<HTMLInputElement | null>(null);
   const [videoPlaying, setVideoPlaying] = useState(false);
   const [commentText, setCommentText] = useState('');
   const articleRef = useRef<HTMLElement | null>(null);
@@ -260,6 +270,11 @@ export const PostCard = memo(function PostCard({ post }: { post: Post }) {
               />
             )}
           </span>
+          {coletivo && (
+            <small className="post-author-role">
+              {coletivoRoleLabel(coletivo, author.uid) ?? 'membro'}
+            </small>
+          )}
         </div>
         {showFollowButton && (
           <button
@@ -337,6 +352,18 @@ export const PostCard = memo(function PostCard({ post }: { post: Post }) {
                     <span className={`switch${post.hideViews ? ' is-on' : ''}`} aria-hidden="true"><span /></span>
                   </button>
                 )}
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setOptionsOpen(false);
+                    setEditText(post.text);
+                    setEditCover(null);
+                    setEditOpen(true);
+                  }}
+                >
+                  Editar publicação
+                </button>
                 <button
                   type="button"
                   role="menuitem"
@@ -481,6 +508,96 @@ export const PostCard = memo(function PostCard({ post }: { post: Post }) {
           <BookmarkIcon size={16} />
         </button>
       </div>
+
+      {editOpen && me && (
+        <Sheet title="Editar publicação" onClose={() => !editSaving && setEditOpen(false)}>
+          <form
+            className="form"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (editSaving) return;
+              if (post.kind === 'text' && !editText.trim()) {
+                showToast('A legenda não pode ficar vazia.');
+                return;
+              }
+              setEditSaving(true);
+              try {
+                const tuneCoverUrl = editCover
+                  ? await uploadMedia(me.uid, 'photos', editCover.file, true)
+                  : undefined;
+                editPost(post.id, { text: editText.trim(), tuneCoverUrl });
+                if (editCover) URL.revokeObjectURL(editCover.url);
+                setEditCover(null);
+                setEditOpen(false);
+                showToast('Publicação atualizada!');
+              } catch (error) {
+                showToast(
+                  error instanceof Error ? error.message : 'Não consegui salvar a edição.',
+                );
+              } finally {
+                setEditSaving(false);
+              }
+            }}
+          >
+            {post.kind === 'tune' && post.tune && (
+              <div className="edit-post-cover">
+                <button
+                  type="button"
+                  className="tune-preview-cover has-cover"
+                  onClick={() => editCoverInputRef.current?.click()}
+                  aria-label="Trocar capa da tune"
+                >
+                  {editCover || post.tune.coverUrl ? (
+                    <img
+                      src={editCover?.url ?? lightImageUrl(post.tune.coverUrl, 400)}
+                      alt=""
+                      className="edit-post-cover-img"
+                    />
+                  ) : (
+                    <DiscIcon size={30} />
+                  )}
+                </button>
+                <span>
+                  <strong>{post.tune.title}</strong>
+                  <small>Toque na capa para trocar a foto</small>
+                </span>
+                <input
+                  ref={editCoverInputRef}
+                  type="file"
+                  accept="image/*"
+                  hidden
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    e.target.value = '';
+                    if (!file) return;
+                    const limitError = uploadLimitError(file);
+                    if (limitError) {
+                      showToast(limitError);
+                      return;
+                    }
+                    setEditCover((prev) => {
+                      if (prev) URL.revokeObjectURL(prev.url);
+                      return { file, url: URL.createObjectURL(file) };
+                    });
+                  }}
+                />
+              </div>
+            )}
+            <label>
+              Legenda
+              <textarea
+                value={editText}
+                onChange={(e) => setEditText(e.target.value)}
+                rows={4}
+                placeholder="Escreve a legenda…"
+              />
+            </label>
+            <button type="submit" className="btn btn--primary btn--block" disabled={editSaving}>
+              {editSaving ? 'Salvando…' : 'Salvar'}
+            </button>
+          </form>
+        </Sheet>
+      )}
 
       {commentsOpen && (
         <div className="post-comments">
