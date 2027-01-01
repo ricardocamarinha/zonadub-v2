@@ -11,6 +11,7 @@ import {
 } from '../../components/icons';
 import { SharedFlyerCard } from '../../components/FlyerCard';
 import { PostCard } from '../../components/PostCard';
+import { CreateBar } from '../../components/CreateBar';
 import { PlaylistCard } from '../../components/PlaylistUI';
 import { sortConversationsByLastActivity } from '../../lib/conversations';
 import { PhotoCameraButton, PhotoEditorSheet } from '../../components/PhotoEditor';
@@ -127,7 +128,6 @@ function ColetivoDetail({ coletivo }: { coletivo: Coletivo }) {
     setColetivoAdmin,
     setColetivoCustomRole,
     leaveColetivo,
-    setCreateKind,
     openProfile,
     me,
     showToast,
@@ -483,9 +483,9 @@ function ColetivoDetail({ coletivo }: { coletivo: Coletivo }) {
         </p>
       ) : (
         <>
-          <button type="button" className="composer" onClick={() => setCreateKind('post')}>
-            <span>Postar no {coletivo.name}…</span>
-          </button>
+          {/* Barra de criar só pra quem já está dentro do grupo (membro);
+              fora/não-membro não vê barra de postar. */}
+          {isMember && <CreateBar coletivoId={coletivo.id} />}
 
           {coletivoPosts.length === 0 && <p className="muted empty-note">Nenhum post ainda.</p>}
           {coletivoPosts.map((post) => (
