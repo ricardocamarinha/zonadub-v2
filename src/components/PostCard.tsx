@@ -152,7 +152,14 @@ export function TuneMiniPlayer({
   );
 }
 
-export const PostCard = memo(function PostCard({ post }: { post: Post }) {
+export const PostCard = memo(function PostCard({
+  post,
+  showColetivoRole = false,
+}: {
+  post: Post;
+  // Cargo/função só dentro da página do coletivo; no feed/perfil não aparece.
+  showColetivoRole?: boolean;
+}) {
   const {
     users,
     coletivos,
@@ -270,7 +277,7 @@ export const PostCard = memo(function PostCard({ post }: { post: Post }) {
               />
             )}
           </span>
-          {coletivo && (
+          {showColetivoRole && coletivo && (
             <small className="post-author-role">
               {coletivoRoleLabel(coletivo, author.uid) ?? 'membro'}
             </small>
