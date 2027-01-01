@@ -23,15 +23,7 @@ import {
   SendIcon,
 } from './icons';
 
-export function TuneMiniPlayer({
-  tune,
-  postedBy,
-}: {
-  tune: Tune;
-  // Só em post de tune de outra pessoa: "Postado por @usuario" abaixo do
-  // nome da música, no lugar onde aparecia o nome de quem postou.
-  postedBy?: { username: string; onClick: () => void };
-}) {
+export function TuneMiniPlayer({ tune }: { tune: Tune }) {
   const playerRef = useRef<SynthTunePlayer | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const [playing, setPlaying] = useState(false);
@@ -112,7 +104,11 @@ export function TuneMiniPlayer({
         audioRef.current = audio;
       }
       // Antes dos metadados o navegador guarda o ponto e aplica ao carregar.
-      try { audioRef.current.currentTime = target; } catch { /* metadados ainda não chegaram */ }
+      try {
+        audioRef.current.currentTime = target;
+      } catch {
+        /* metadados ainda não chegaram */
+      }
     } else {
       if (!playerRef.current) playerRef.current = new SynthTunePlayer(tune.seed, tune.durationSec);
       playerRef.current.seek(target);
@@ -139,14 +135,6 @@ export function TuneMiniPlayer({
       </div>
       <div className="tune-info">
         <strong>{tune.title}</strong>
-        {postedBy && (
-          <small className="tune-posted-by">
-            Postado por{' '}
-            <button type="button" className="link-btn" onClick={postedBy.onClick}>
-              @{postedBy.username}
-            </button>
-          </small>
-        )}
         <input
           type="range"
           className="tune-seek"
@@ -156,7 +144,11 @@ export function TuneMiniPlayer({
           value={Math.min(position, tune.durationSec || 1)}
           onChange={(e) => seek(Number(e.target.value))}
           aria-label={`Posição de ${tune.title}`}
-          style={{ '--seek-pct': `${Math.min(100, (position / (tune.durationSec || 1)) * 100)}%` } as CSSProperties}
+          style={
+            {
+              '--seek-pct': `${Math.min(100, (position / (tune.durationSec || 1)) * 100)}%`,
+            } as CSSProperties
+          }
         />
         <span className="tune-time">
           {formatTime(position)} / {formatTime(tune.durationSec)}
@@ -373,59 +365,69 @@ export const PostCard = memo(function PostCard({
                 )}
                 {author.uid === me.uid && (
                   <>
-                <span className="post-options-counts">
-                  {formatCount(post.likeCount)} curtidas
-                  {post.kind === 'video' &&
-                    ` • ${formatCount(post.viewCount ?? 0)} visualizações`}
-                </span>
-                <button
-                  type="button"
-                  role="menuitemcheckbox"
-                  aria-checked={!!post.hideLikes}
-                  onClick={() => toggleHideLikes(post.id)}
-                >
-                  Ocultar curtidas
-                  <span className={`switch${post.hideLikes ? ' is-on' : ''}`} aria-hidden="true"><span /></span>
-                </button>
-                {post.kind === 'video' && (
-                  <button
-                    type="button"
-                    role="menuitemcheckbox"
-                    aria-checked={!!post.hideViews}
-                    onClick={() => toggleHideViews(post.id)}
-                  >
-                    Ocultar visualizações
-                    <span className={`switch${post.hideViews ? ' is-on' : ''}`} aria-hidden="true"><span /></span>
-                  </button>
-                )}
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    setOptionsOpen(false);
-                    setEditText(post.text);
-                    setEditCover(null);
-                    setEditOpen(true);
-                  }}
-                >
-                  Editar publicação
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  className="post-options-delete"
-                  onClick={() => {
-                    if (confirmDelete) {
-                      setOptionsOpen(false);
-                      deletePost(post.id);
-                    } else {
-                      setConfirmDelete(true);
-                      window.setTimeout(() => setConfirmDelete(false), 3000);
-                    }
-                  }}
-                >
-                  {confirmDelete ? 'Excluir mesmo? Toque de novo' : 'Excluir publicação'}
-                </button>
+                    <span className="post-options-counts">
+                      {formatCount(post.likeCount)} curtidas
+                      {post.kind === 'video' &&
+                        ` • ${formatCount(post.viewCount ?? 0)} visualizações`}
+                    </span>
+                    <button
+                      type="button"
+                      role="menuitemcheckbox"
+                      aria-checked={!!post.hideLikes}
+                      onClick={() => toggleHideLikes(post.id)}
+                    >
+                      Ocultar curtidas
+                      <span
+                        className={`switch${post.hideLikes ? ' is-on' : ''}`}
+                        aria-hidden="true"
+                      >
+                        <span />
+                      </span>
+                    </button>
+                    {post.kind === 'video' && (
+                      <button
+                        type="button"
+                        role="menuitemcheckbox"
+                        aria-checked={!!post.hideViews}
+                        onClick={() => toggleHideViews(post.id)}
+                      >
+                        Ocultar visualizações
+                        <span
+                          className={`switch${post.hideViews ? ' is-on' : ''}`}
+                          aria-hidden="true"
+                        >
+                          <span />
+                        </span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setOptionsOpen(false);
+                        setEditText(post.text);
+                        setEditCover(null);
+                        setEditOpen(true);
+                      }}
+                    >
+                      Editar publicação
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="post-options-delete"
+                      onClick={() => {
+                        if (confirmDelete) {
+                          setOptionsOpen(false);
+                          deletePost(post.id);
+                        } else {
+                          setConfirmDelete(true);
+                          window.setTimeout(() => setConfirmDelete(false), 3000);
+                        }
+                      }}
+                    >
+                      {confirmDelete ? 'Excluir mesmo? Toque de novo' : 'Excluir publicação'}
+                    </button>
                   </>
                 )}
               </span>
@@ -439,7 +441,9 @@ export const PostCard = memo(function PostCard({
 
       {post.kind === 'photo' &&
         (post.mediaUrl ? (
-          <img loading="lazy" decoding="async"
+          <img
+            loading="lazy"
+            decoding="async"
             className="post-media-img"
             src={lightImageUrl(post.mediaUrl, 1080)}
             alt={post.mediaLabel ?? 'Foto do post'}
@@ -487,14 +491,7 @@ export const PostCard = memo(function PostCard({
         ))}
       {post.kind === 'tune' && post.tune && (
         <div className="post-tune-wrap">
-          <TuneMiniPlayer
-            tune={post.tune}
-            postedBy={
-              author.uid !== me?.uid
-                ? { username: author.username, onClick: () => openProfile(author.uid) }
-                : undefined
-            }
-          />
+          <TuneMiniPlayer tune={post.tune} />
         </div>
       )}
 
@@ -555,7 +552,13 @@ export const PostCard = memo(function PostCard({
           type="button"
           className={`action-btn action-btn--save${post.savedByMe ? ' is-saved' : ''}`}
           onClick={() => toggleSave(post.id)}
-          aria-label={post.playlist ? 'Salvar playlist na Biblioteca' : post.tune ? 'Salvar tune para mixar' : 'Salvar post'}
+          aria-label={
+            post.playlist
+              ? 'Salvar playlist na Biblioteca'
+              : post.tune
+                ? 'Salvar tune para mixar'
+                : 'Salvar post'
+          }
           aria-pressed={post.savedByMe}
         >
           <BookmarkIcon size={16} />
@@ -587,9 +590,7 @@ export const PostCard = memo(function PostCard({
                 setEditOpen(false);
                 showToast('Publicação atualizada!');
               } catch (error) {
-                showToast(
-                  error instanceof Error ? error.message : 'Não consegui salvar a edição.',
-                );
+                showToast(error instanceof Error ? error.message : 'Não consegui salvar a edição.');
               } finally {
                 setPublishing(null);
                 setEditSaving(false);

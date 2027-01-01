@@ -1,20 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../app/store';
 import { normalizeSearch } from '../lib/format';
-import type { Coletivo, Conversation, Flyer, Post, UserProfile, Venue } from '../types';
+import type { Coletivo, Post, UserProfile } from '../types';
 import { Avatar, ColetivoAvatar } from './Avatar';
 import { SearchIcon, XIcon } from './icons';
 
 const HISTORY_KEY = 'zonadub-search-history';
-const PLACEHOLDER_WORDS = [
-  'eventos',
-  'conversas',
-  'locais',
-  'perfil',
-  'coletivos',
-  'posts',
-  'tunes',
-];
+// Busca geral só por perfil, tune e coletivos.
+const PLACEHOLDER_WORDS = ['perfil', 'tunes', 'coletivos'];
 
 /**
  * Placeholder com efeito de digitação: "Pesquisar " + palavra que digita,
@@ -70,13 +63,13 @@ function useTypingPlaceholder(
 const HISTORY_LIMIT = 10;
 
 /**
- * Recente estilo Instagram: guarda o ITEM aberto (perfil, coletivo, post,
- * tune, local, flyer ou conversa), nunca o texto digitado. O snapshot
- * (foto/nome/@/rótulo) mostra a linha mesmo antes de os dados carregarem;
- * quando a entidade existe, a exibição é atualizada com os dados atuais e
- * o clique navega pelo id, igual ao resultado da busca.
+ * Recente estilo Instagram: guarda o ITEM aberto (perfil, coletivo ou
+ * tune), nunca o texto digitado. O snapshot (foto/nome/@/rótulo) mostra a
+ * linha mesmo antes de os dados carregarem; quando a entidade existe, a
+ * exibição é atualizada com os dados atuais e o clique navega pelo id,
+ * igual ao resultado da busca.
  */
-type RecentKind = 'profile' | 'coletivo' | 'post' | 'tune' | 'venue' | 'flyer' | 'conversation';
+type RecentKind = 'profile' | 'coletivo' | 'tune';
 
 interface RecentItem {
   kind: RecentKind;
@@ -85,19 +78,9 @@ interface RecentItem {
   subtitle: string;
   photoUrl?: string;
   hue?: number;
-  /** Só flyer: snapshot p/ reabrir no mapa mesmo se saiu da lista da semana. */
-  flyer?: Flyer;
 }
 
-const RECENT_KINDS: RecentKind[] = [
-  'profile',
-  'coletivo',
-  'post',
-  'tune',
-  'venue',
-  'flyer',
-  'conversation',
-];
+const RECENT_KINDS: RecentKind[] = ['profile', 'coletivo', 'tune'];
 
 function isRecentItem(value: unknown): value is RecentItem {
   if (!value || typeof value !== 'object') return false;
@@ -120,13 +103,7 @@ function persistableUrl(url?: string): string | undefined {
 }
 
 function sanitizeRecent(item: RecentItem): RecentItem {
-  return {
-    ...item,
-    photoUrl: persistableUrl(item.photoUrl),
-    flyer: item.flyer
-      ? { ...item.flyer, imageUrl: persistableUrl(item.flyer.imageUrl) }
-      : undefined,
-  };
+  return { ...item, photoUrl: persistableUrl(item.photoUrl) };
 }
 
 function loadHistory(): RecentItem[] {
@@ -135,8 +112,8 @@ function loadHistory(): RecentItem[] {
     const parsed: unknown = raw ? JSON.parse(raw) : [];
     if (!Array.isArray(parsed)) return [];
     const items = parsed.filter(isRecentItem).map(sanitizeRecent).slice(0, HISTORY_LIMIT);
-    // Formato antigo era lista de textos digitados: não vira item, então
-    // limpa do storage na primeira leitura.
+    // Recentes antigos de post/conversa/local/flyer (busca não cobre mais)
+    // e o formato de textos digitados saem do storage na primeira leitura.
     if (items.length !== parsed.length) saveHistory(items);
     return items;
   } catch {
@@ -152,49 +129,15 @@ function saveHistory(history: RecentItem[]) {
   }
 }
 
-function postKindLabel(post: Post): string {
-  switch (post.kind) {
-    case 'tune':
-      return 'Tune';
-    case 'photo':
-      return 'Foto';
-    case 'video':
-      return 'Vídeo';
-    default:
-      return 'Post';
-  }
-}
-
-function postTitle(post: Post): string {
-  if (post.tune) return `${post.tune.title} — ${post.tune.artist}`;
-  if (post.flyer) return post.flyer.title;
-  return post.text || post.mediaLabel || 'Post';
-}
-
 /**
  * Pesquisa geral: input centralizado no header, com painel suspenso logo
- * abaixo dele. Busca posts, conversas/mensagens, locais/eventos, coletivos
- * e pessoas. Campo vazio mostra os Recentes: itens abertos (foto/nome/@),
- * não o texto digitado — clicar reabre o item, X remove.
+ * abaixo dele. Busca só perfil, tune e coletivos (post e mensagem têm
+ * busca própria fora daqui). Campo vazio mostra os Recentes: itens
+ * abertos (foto/nome/@), não o texto digitado — clicar reabre, X remove.
  */
 export function HeaderSearch() {
-  const {
-    users,
-    posts,
-    flyers,
-    venues,
-    coletivos,
-    conversations,
-    me,
-    blocked,
-    setTab,
-    openProfile,
-    openColetivo,
-    openConversation,
-    goToVenue,
-    goToFlyer,
-    goToPost,
-  } = useApp();
+  const { users, posts, coletivos, me, blocked, setTab, openProfile, openColetivo, goToPost } =
+    useApp();
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState(false);
   const [focused, setFocused] = useState(false);
@@ -237,95 +180,27 @@ export function HeaderSearch() {
       )
       .slice(0, 5);
 
-    const foundPosts = posts
+    const tunes = posts
       .filter((post) => {
-        if (blocked.has(post.authorUid)) return false;
+        if (post.kind !== 'tune' || !post.tune || blocked.has(post.authorUid)) return false;
         const author = users[post.authorUid];
-        const coletivo = post.coletivoId
-          ? coletivos.find((c) => c.id === post.coletivoId)
-          : undefined;
-        const haystack = [
-          post.text,
-          post.mediaLabel ?? '',
-          post.tune ? `${post.tune.title} ${post.tune.artist}` : '',
-          post.flyer
-            ? `${post.flyer.title} ${post.flyer.venueName} ${post.flyer.neighborhood} ${post.flyer.zone}`
-            : '',
-          author ? `${author.name} @${author.username}` : '',
-          coletivo?.name ?? '',
-          ...post.comments.map((c) => c.text),
-        ].join(' ');
-        return matches(haystack);
+        return matches(
+          `${post.tune.title} ${post.tune.artist} ${author ? `${author.name} @${author.username}` : ''}`,
+        );
       })
       .slice(0, 6);
-
-    const foundConversations = conversations
-      .map((conv) => {
-        const other = users[conv.otherUid];
-        const matchingMessage = conv.messages.find((m) => {
-          if (m.text && matches(m.text)) return true;
-          if (m.flyer && matches(`${m.flyer.title} ${m.flyer.venueName}`)) return true;
-          if (m.postId) {
-            const shared = posts.find((p) => p.id === m.postId);
-            if (shared && matches(`${postTitle(shared)} ${shared.text}`)) return true;
-          }
-          return false;
-        });
-        const personMatches = other ? matches(`${other.name} @${other.username}`) : false;
-        if (!other || (!personMatches && !matchingMessage)) return null;
-        const last = conv.messages[conv.messages.length - 1];
-        const snippet =
-          matchingMessage?.text ??
-          (matchingMessage?.flyer
-            ? `Flyer: ${matchingMessage.flyer.title}`
-            : last?.flyer
-              ? 'Flyer compartilhado'
-              : last?.postId
-                ? 'Post compartilhado'
-                : (last?.text ?? ''));
-        return { conv, other, snippet };
-      })
-      .filter((item): item is NonNullable<typeof item> => item !== null)
-      .slice(0, 5);
 
     const foundColetivos = coletivos
       .filter((c) => matches(`${c.name} ${c.description}`))
       .slice(0, 5);
 
-    const foundVenues = venues
-      .filter((v) =>
-        matches(
-          `${v.name} @${v.username} ${v.neighborhood} ${v.zone} ${v.address} ${v.type} ${v.nextEvent ?? ''}`,
-        ),
-      )
-      .slice(0, 5);
-
-    const foundFlyers = flyers
-      .filter((f) =>
-        matches(
-          `${f.title} ${f.venueName} ${f.neighborhood} ${f.zone} ${f.dateLabel} ${f.address ?? ''}`,
-        ),
-      )
-      .slice(0, 5);
-
-    const total =
-      people.length +
-      foundPosts.length +
-      foundConversations.length +
-      foundColetivos.length +
-      foundVenues.length +
-      foundFlyers.length;
-
     return {
       people,
-      foundPosts,
-      foundConversations,
+      tunes,
       foundColetivos,
-      foundVenues,
-      foundFlyers,
-      total,
+      total: people.length + tunes.length + foundColetivos.length,
     };
-  }, [q, users, posts, flyers, venues, coletivos, conversations, blocked]);
+  }, [q, users, posts, coletivos, blocked]);
 
   // Snapshots dos recentes, um por tipo de resultado.
   const profileRecent = (user: UserProfile): RecentItem => ({
@@ -336,33 +211,17 @@ export function HeaderSearch() {
     photoUrl: user.photoUrl,
     hue: user.bannerHue,
   });
-  const postRecent = (post: Post): RecentItem => {
+  const tuneRecent = (post: Post): RecentItem => {
     const author = users[post.authorUid];
     return {
-      kind: post.kind === 'tune' ? 'tune' : 'post',
+      kind: 'tune',
       id: post.id,
-      title: postTitle(post),
-      subtitle: `${postKindLabel(post)}${author ? ` • @${author.username}` : ''}`,
-      // Só imagem de verdade vira miniatura (mediaUrl de vídeo não).
-      photoUrl:
-        post.tune?.coverUrl ??
-        (post.kind === 'photo' ? post.mediaUrl : undefined) ??
-        post.flyer?.imageUrl,
-      hue: post.tune?.coverHue ?? post.mediaHue ?? author?.bannerHue,
+      title: post.tune ? `${post.tune.title} — ${post.tune.artist}` : 'Tune',
+      subtitle: `Tune${author ? ` • @${author.username}` : ''}`,
+      photoUrl: post.tune?.coverUrl,
+      hue: post.tune?.coverHue ?? author?.bannerHue,
     };
   };
-  const conversationRecent = (
-    conv: Conversation,
-    other: UserProfile,
-    snippet: string,
-  ): RecentItem => ({
-    kind: 'conversation',
-    id: conv.id,
-    title: other.name,
-    subtitle: snippet ? `Conversa • ${snippet}` : `Conversa • @${other.username}`,
-    photoUrl: other.photoUrl,
-    hue: other.bannerHue,
-  });
   const coletivoRecent = (coletivo: Coletivo): RecentItem => ({
     kind: 'coletivo',
     id: coletivo.id,
@@ -371,29 +230,12 @@ export function HeaderSearch() {
     photoUrl: coletivo.photoUrl,
     hue: coletivo.hue,
   });
-  const venueRecent = (venue: Venue): RecentItem => ({
-    kind: 'venue',
-    id: venue.id,
-    title: venue.name,
-    subtitle: `Local • @${venue.username} • ${venue.neighborhood} • ${venue.zone}`,
-    photoUrl: venue.photoUrl,
-    hue: venue.hue,
-  });
-  const flyerRecent = (flyer: Flyer): RecentItem => ({
-    kind: 'flyer',
-    id: flyer.id,
-    title: flyer.title,
-    subtitle: `Flyer • ${flyer.dateLabel} • ${flyer.venueName} — ${flyer.neighborhood}`,
-    photoUrl: flyer.imageUrl,
-    hue: flyer.hue,
-    flyer,
-  });
 
   /**
    * Linha do recente pronta p/ mostrar/clicar: atualiza foto/nome/rótulo
    * com a entidade atual quando ela existe e navega igual ao resultado.
    * Sem entidade (ainda carregando ou saiu da lista), vale o snapshot.
-   * Perfil/post de conta bloqueada some da lista.
+   * Perfil/tune de conta bloqueada some da lista.
    */
   const resolveRecent = (item: RecentItem): { item: RecentItem; navigate: () => void } | null => {
     switch (item.kind) {
@@ -415,41 +257,13 @@ export function HeaderSearch() {
           },
         };
       }
-      case 'post':
       case 'tune': {
         const post = posts.find((postItem) => postItem.id === item.id);
         if (post && blocked.has(post.authorUid)) return null;
         return {
-          item: post ? postRecent(post) : item,
+          item: post ? tuneRecent(post) : item,
           navigate: () => goToPost(item.id),
         };
-      }
-      case 'conversation': {
-        const conv = conversations.find((c) => c.id === item.id);
-        const other = conv ? users[conv.otherUid] : undefined;
-        const last = conv?.messages[conv.messages.length - 1];
-        const snippet =
-          last?.text ??
-          (last?.flyer ? `Flyer: ${last.flyer.title}` : last?.postId ? 'Post compartilhado' : '');
-        return {
-          item: conv && other ? conversationRecent(conv, other, snippet) : item,
-          navigate: () => {
-            setTab('coletivos');
-            openConversation(item.id);
-          },
-        };
-      }
-      case 'venue': {
-        const venue = venues.find((v) => v.id === item.id);
-        return {
-          item: venue ? venueRecent(venue) : item,
-          navigate: () => goToVenue(item.id),
-        };
-      }
-      case 'flyer': {
-        const flyer = flyers.find((f) => f.id === item.id) ?? item.flyer;
-        if (!flyer) return null;
-        return { item: flyerRecent(flyer), navigate: () => goToFlyer(flyer) };
       }
     }
   };
@@ -511,8 +325,8 @@ export function HeaderSearch() {
             setFocused(true);
           }}
           onBlur={() => setFocused(false)}
-          placeholder="Pesquisar eventos"
-          aria-label="Pesquisa geral: post, conversa, local, coletivo, pessoa"
+          placeholder="Pesquisar perfil"
+          aria-label="Pesquisa geral: perfil, tune, coletivo"
           autoComplete="off"
           enterKeyHint="search"
         />
@@ -544,7 +358,7 @@ export function HeaderSearch() {
                       className="list-row recent-item"
                       onClick={() => choose(item, navigate)}
                     >
-                      {item.kind === 'profile' || item.kind === 'conversation' ? (
+                      {item.kind === 'profile' ? (
                         <Avatar
                           name={item.title}
                           hue={item.hue ?? 140}
@@ -572,13 +386,7 @@ export function HeaderSearch() {
                           style={{ background: `hsl(${item.hue ?? 140} 65% 40%)` }}
                           aria-hidden="true"
                         >
-                          {item.kind === 'flyer'
-                            ? '🎟️'
-                            : item.kind === 'venue'
-                              ? '🔊'
-                              : item.kind === 'tune'
-                                ? '🎵'
-                                : '💬'}
+                          🎵
                         </span>
                       )}
                       <span className="list-row-main">
@@ -631,17 +439,17 @@ export function HeaderSearch() {
               </section>
             )}
 
-            {results && results.foundPosts.length > 0 && (
-              <section aria-label="Posts">
-                <h2 className="section-label">Posts</h2>
-                {results.foundPosts.map((post) => {
+            {results && results.tunes.length > 0 && (
+              <section aria-label="Tunes">
+                <h2 className="section-label">Tunes</h2>
+                {results.tunes.map((post) => {
                   const author = users[post.authorUid];
                   return (
                     <button
                       key={post.id}
                       type="button"
                       className="list-row"
-                      onClick={() => choose(postRecent(post), () => goToPost(post.id))}
+                      onClick={() => choose(tuneRecent(post), () => goToPost(post.id))}
                     >
                       {author && (
                         <Avatar
@@ -652,46 +460,16 @@ export function HeaderSearch() {
                         />
                       )}
                       <span className="list-row-main">
-                        <strong className="search-snippet">{postTitle(post)}</strong>
+                        <strong className="search-snippet">
+                          {post.tune ? `${post.tune.title} — ${post.tune.artist}` : 'Tune'}
+                        </strong>
                         <small>
-                          {postKindLabel(post)}
-                          {author ? ` • @${author.username}` : ''} • {post.createdLabel}
+                          Tune{author ? ` • @${author.username}` : ''} • {post.createdLabel}
                         </small>
                       </span>
                     </button>
                   );
                 })}
-              </section>
-            )}
-
-            {results && results.foundConversations.length > 0 && (
-              <section aria-label="Conversas e mensagens">
-                <h2 className="section-label">Conversas e mensagens</h2>
-                {results.foundConversations.map(({ conv, other, snippet }) => (
-                  <button
-                    key={conv.id}
-                    type="button"
-                    className="list-row"
-                    onClick={() =>
-                      choose(conversationRecent(conv, other, snippet), () => {
-                        setTab('coletivos');
-                        openConversation(conv.id);
-                      })
-                    }
-                  >
-                    <Avatar
-                      name={other.name}
-                      hue={other.bannerHue}
-                      photoUrl={other.photoUrl}
-                      size={44}
-                    />
-                    <span className="list-row-main">
-                      <strong>{other.name}</strong>
-                      <small className="search-snippet">{snippet}</small>
-                    </span>
-                    {conv.unread > 0 && <span className="badge">{conv.unread}</span>}
-                  </button>
-                ))}
               </section>
             )}
 
@@ -720,56 +498,6 @@ export function HeaderSearch() {
                       <strong>{coletivo.name}</strong>
                       <small>
                         {coletivo.memberUids.length} membros • {coletivo.onlineUids.length} online
-                      </small>
-                    </span>
-                  </button>
-                ))}
-              </section>
-            )}
-
-            {results && (results.foundVenues.length > 0 || results.foundFlyers.length > 0) && (
-              <section aria-label="Locais e eventos">
-                <h2 className="section-label">Locais e eventos</h2>
-                {results.foundFlyers.map((flyer) => (
-                  <button
-                    key={flyer.id}
-                    type="button"
-                    className="list-row"
-                    onClick={() => choose(flyerRecent(flyer), () => goToFlyer(flyer))}
-                  >
-                    <span
-                      className="venue-thumb"
-                      style={{ background: `hsl(${flyer.hue} 65% 40%)` }}
-                      aria-hidden="true"
-                    >
-                      🎟️
-                    </span>
-                    <span className="list-row-main">
-                      <strong>{flyer.title}</strong>
-                      <small>
-                        {flyer.dateLabel} • {flyer.venueName} — {flyer.neighborhood} • {flyer.zone}
-                      </small>
-                    </span>
-                  </button>
-                ))}
-                {results.foundVenues.map((venue) => (
-                  <button
-                    key={venue.id}
-                    type="button"
-                    className="list-row"
-                    onClick={() => choose(venueRecent(venue), () => goToVenue(venue.id))}
-                  >
-                    <span
-                      className="venue-thumb"
-                      style={{ background: `hsl(${venue.hue} 65% 40%)` }}
-                      aria-hidden="true"
-                    >
-                      🔊
-                    </span>
-                    <span className="list-row-main">
-                      <strong>{venue.name}</strong>
-                      <small>
-                        @{venue.username} • {venue.neighborhood} • {venue.zone} • {venue.type}
                       </small>
                     </span>
                   </button>
