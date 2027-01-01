@@ -6,15 +6,18 @@ import {
   DotsIcon,
   GearIcon,
   LockIcon,
+  PinIcon,
+  ReplyIcon,
   SearchIcon,
   SendIcon,
+  TrashIcon,
   XIcon,
 } from '../../components/icons';
 import { SharedFlyerCard } from '../../components/FlyerCard';
 import { PostCard } from '../../components/PostCard';
 import { CreateBar } from '../../components/CreateBar';
 import { PlaylistCard } from '../../components/PlaylistUI';
-import { sortConversationsByLastActivity } from '../../lib/conversations';
+import { isTypingFresh, sortConversationsByLastActivity } from '../../lib/conversations';
 import { normalizeSearch } from '../../lib/format';
 import { PhotoCameraButton, PhotoEditorSheet } from '../../components/PhotoEditor';
 import { uploadOrDataUrl } from '../../lib/upload';
@@ -27,12 +30,21 @@ import {
   coletivoRoleLabel,
   isColetivoAdmin,
 } from '../../lib/coletivoRoles';
-import type { Coletivo, Conversation, UserProfile } from '../../types';
+import type { ChatMessage, Coletivo, Conversation, UserProfile } from '../../types';
 import '../../styles/area-profile.css';
+
+function messageSnippet(message: ChatMessage): string {
+  if (message.deleted) return 'Mensagem excluída';
+  if (message.playlist) return `🎧 Playlist: ${message.playlist.name}`;
+  if (message.flyer) return `🎟️ Flyer: ${message.flyer.title}`;
+  if (message.postId) return 'Post compartilhado';
+  return message.text ?? '';
+}
 
 function lastMessageLabel(conv: Conversation, meUid?: string): string {
   const last = conv.messages[conv.messages.length - 1];
   if (!last) return '';
+  if (last.deleted) return 'Mensagem excluída';
   if (last.playlist)
     return last.senderUid === meUid ? 'Você enviou uma playlist' : 'Enviou uma playlist pra você';
   if (last.flyer)
@@ -42,55 +54,199 @@ function lastMessageLabel(conv: Conversation, meUid?: string): string {
   return last.text ?? '';
 }
 
+/**
+ * Segurar (long press) abre opções: conversa, coletivo e mensagem.
+ * O clique que vem depois do segurar é engolido (não abre a conversa).
+ */
+function useLongPress(onLongPress: () => void, delayMs = 450) {
+  const timer = useRef<number | null>(null);
+  const fired = useRef(false);
+  const startPos = useRef<{ x: number; y: number } | null>(null);
+  const cancel = () => {
+    if (timer.current) window.clearTimeout(timer.current);
+    timer.current = null;
+  };
+  return {
+    handlers: {
+      onPointerDown: (e: React.PointerEvent) => {
+        if (e.pointerType === 'mouse' && e.button !== 0) return;
+        fired.current = false;
+        startPos.current = { x: e.clientX, y: e.clientY };
+        cancel();
+        timer.current = window.setTimeout(() => {
+          fired.current = true;
+          navigator.vibrate?.(12);
+          onLongPress();
+        }, delayMs);
+      },
+      onPointerMove: (e: React.PointerEvent) => {
+        const start = startPos.current;
+        if (start && Math.hypot(e.clientX - start.x, e.clientY - start.y) > 12) cancel();
+      },
+      onPointerUp: cancel,
+      onPointerLeave: cancel,
+      onPointerCancel: cancel,
+      onContextMenu: (e: React.MouseEvent) => e.preventDefault(),
+    },
+    /** True se o toque virou segurar: o clique seguinte não navega. */
+    consumeClick: () => {
+      if (!fired.current) return false;
+      fired.current = false;
+      return true;
+    },
+  };
+}
+
+/** Folha de opções ao segurar (conversa/coletivo/mensagem). */
+function LongPressSheet({
+  title,
+  onClose,
+  children,
+}: {
+  title: string;
+  onClose: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="overlay" role="dialog" aria-modal="true" aria-label={title}>
+      <button type="button" className="overlay-backdrop" onClick={onClose} aria-label="Fechar" />
+      <div className="sheet">
+        <span className="sheet-handle" aria-hidden="true" />
+        <header className="sheet-header">
+          <h2>{title}</h2>
+          <button type="button" className="icon-btn" onClick={onClose} aria-label="Fechar">
+            <XIcon size={20} />
+          </button>
+        </header>
+        {children}
+      </div>
+    </div>
+  );
+}
+
 function ConversationRow({ conv }: { conv: Conversation }) {
-  const { users, openConversation, me, onlineUids, coletivos, openColetivo } = useApp();
+  const {
+    users,
+    openConversation,
+    me,
+    onlineUids,
+    coletivos,
+    openColetivo,
+    typingByUid,
+    togglePinConversation,
+    deleteConversation,
+  } = useApp();
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const longPress = useLongPress(() => setMenuOpen(true));
   const other = users[conv.otherUid];
   if (!other) return null;
   const pinnedColetivo = other.pinnedColetivoId
     ? coletivos.find((c) => c.id === other.pinnedColetivoId)
     : undefined;
+  const typing = typingByUid[other.uid];
+  const isTyping = typing?.conversationId === conv.id && isTypingFresh(typing.atMs);
   return (
-    <div
-      className="list-row conversation-row"
-      role="button"
-      tabIndex={0}
-      onClick={() => openConversation(conv.id)}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault();
+    <>
+      <div
+        className="list-row conversation-row"
+        role="button"
+        tabIndex={0}
+        onClick={() => {
+          if (longPress.consumeClick()) return;
           openConversation(conv.id);
-        }
-      }}
-    >
-      <Avatar
-        name={other.name}
-        hue={other.bannerHue}
-        photoUrl={other.photoUrl}
-        size={46}
-        online={onlineUids.has(other.uid)}
-      />
-      <span className="list-row-main">
-        <span className="name-with-pinned">
-          <strong>{other.name}</strong>
-          {pinnedColetivo && (
-            <ColetivoAvatar
-              name={pinnedColetivo.name}
-              hue={pinnedColetivo.hue}
-              photoUrl={pinnedColetivo.photoUrl || undefined}
-              size={24}
-              onClick={() => openColetivo(pinnedColetivo.id)}
-            />
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            openConversation(conv.id);
+          }
+        }}
+        {...longPress.handlers}
+      >
+        <Avatar
+          name={other.name}
+          hue={other.bannerHue}
+          photoUrl={other.photoUrl}
+          size={46}
+          online={onlineUids.has(other.uid)}
+        />
+        <span className="list-row-main">
+          <span className="name-with-pinned">
+            <strong className="conversation-name">{other.name}</strong>
+            {conv.pinned && (
+              <span className="pinned-mark" aria-label="Conversa fixada">
+                <PinIcon size={13} />
+              </span>
+            )}
+            {pinnedColetivo && (
+              <ColetivoAvatar
+                name={pinnedColetivo.name}
+                hue={pinnedColetivo.hue}
+                photoUrl={pinnedColetivo.photoUrl || undefined}
+                size={24}
+                onClick={() => openColetivo(pinnedColetivo.id)}
+              />
+            )}
+          </span>
+          {isTyping ? (
+            <small className="typing-label">digitando…</small>
+          ) : (
+            <small className={conv.unread ? 'is-unread-text' : ''}>
+              {lastMessageLabel(conv, me?.uid)}
+            </small>
           )}
         </span>
-        <small className={conv.unread ? 'is-unread-text' : ''}>
-          {lastMessageLabel(conv, me?.uid)}
-        </small>
-      </span>
-      <span className="list-row-side">
-        <small>{conv.updatedLabel}</small>
-        {conv.unread > 0 && <span className="badge">{conv.unread}</span>}
-      </span>
-    </div>
+        <span className="list-row-side">
+          <small>{conv.updatedLabel}</small>
+          {conv.unread > 0 && <span className="badge">{conv.unread}</span>}
+        </span>
+      </div>
+      {menuOpen && (
+        <LongPressSheet title={other.name} onClose={() => setMenuOpen(false)}>
+          <button
+            type="button"
+            className="coletivo-menu-item menu-item-with-icon"
+            onClick={() => {
+              togglePinConversation(conv.id);
+              setMenuOpen(false);
+            }}
+          >
+            <PinIcon size={18} /> {conv.pinned ? 'Desfixar conversa' : 'Fixar conversa'}
+          </button>
+          <button
+            type="button"
+            className="coletivo-menu-item coletivo-menu-item--danger menu-item-with-icon"
+            onClick={() => {
+              setMenuOpen(false);
+              setConfirmDelete(true);
+            }}
+          >
+            <TrashIcon size={18} /> Excluir conversa
+          </button>
+        </LongPressSheet>
+      )}
+      {confirmDelete && (
+        <LongPressSheet title={`Excluir conversa com ${other.name}?`} onClose={() => setConfirmDelete(false)}>
+          <p className="muted">A conversa some da sua lista. Se a pessoa mandar mensagem nova, ela volta.</p>
+          <div className="coletivo-confirm-actions">
+            <button type="button" className="btn btn--ghost" onClick={() => setConfirmDelete(false)}>
+              Cancelar
+            </button>
+            <button
+              type="button"
+              className="btn btn--danger"
+              onClick={() => {
+                deleteConversation(conv.id);
+                setConfirmDelete(false);
+              }}
+            >
+              Excluir
+            </button>
+          </div>
+        </LongPressSheet>
+      )}
+    </>
   );
 }
 
@@ -823,6 +979,9 @@ function ChatView({ conversationId }: { conversationId: string }) {
     openConversation,
     markConversationRead,
     sendChatMessage,
+    deleteChatMessage,
+    setTyping,
+    typingByUid,
     openProfile,
     onlineUids,
     coletivos,
@@ -830,9 +989,33 @@ function ChatView({ conversationId }: { conversationId: string }) {
   } = useApp();
   const [text, setText] = useState('');
   const [keyboardOpen, setKeyboardOpen] = useState(false);
+  const [replyTo, setReplyTo] = useState<ChatMessage | null>(null);
+  const [menuMessage, setMenuMessage] = useState<ChatMessage | null>(null);
+  const [confirmDeleteMessage, setConfirmDeleteMessage] = useState(false);
   const messagesRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const lastTypingSentRef = useRef(0);
   const conv = conversations.find((c) => c.id === conversationId);
   const messageCount = conv?.messages.length ?? 0;
+  const otherTyping = conv ? typingByUid[conv.otherUid] : undefined;
+  const [typingVisible, setTypingVisible] = useState(false);
+
+  // Digitando do outro lado: foto + três pontinhos; some sozinho quando o
+  // sinal envelhece (parou de digitar) ou quando a mensagem chega.
+  useEffect(() => {
+    if (otherTyping?.conversationId !== conversationId) {
+      setTypingVisible(false);
+      return;
+    }
+    const remaining = otherTyping.atMs + 6000 - Date.now();
+    if (remaining <= 0) {
+      setTypingVisible(false);
+      return;
+    }
+    setTypingVisible(true);
+    const timer = window.setTimeout(() => setTypingVisible(false), remaining);
+    return () => window.clearTimeout(timer);
+  }, [otherTyping, conversationId, messageCount]);
 
   // Altura visível real (teclado aberto encolhe o visual viewport no celular):
   // a conversa usa essa altura para a caixa de mensagem nunca sumir atrás do teclado.
@@ -871,13 +1054,26 @@ function ChatView({ conversationId }: { conversationId: string }) {
   useEffect(() => {
     const el = messagesRef.current;
     if (el) el.scrollTop = el.scrollHeight;
-  }, [conversationId, messageCount, keyboardOpen]);
+  }, [conversationId, messageCount, keyboardOpen, typingVisible]);
+
+  // Saiu da conversa: limpa o meu "digitando" pro outro lado.
+  useEffect(() => {
+    return () => setTyping(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [conversationId]);
 
   if (!conv) return null;
   const other = users[conv.otherUid];
-  const pinnedColetivo = other?.pinnedColetivoId
+  if (!other) return null;
+  const pinnedColetivo = other.pinnedColetivoId
     ? coletivos.find((c) => c.id === other.pinnedColetivoId)
     : undefined;
+
+  const startReply = (message: ChatMessage) => {
+    if (message.deleted) return;
+    setReplyTo(message);
+    inputRef.current?.focus();
+  };
 
   return (
     <div className={`page page--chat${keyboardOpen ? ' is-keyboard-open' : ''}`}>
@@ -900,7 +1096,7 @@ function ChatView({ conversationId }: { conversationId: string }) {
         />
         <div>
           <span className="name-with-pinned">
-            <strong>{other.name}</strong>
+            <strong className="chat-name">{other.name}</strong>
             {pinnedColetivo && (
               <ColetivoAvatar
                 name={pinnedColetivo.name}
@@ -911,68 +1107,107 @@ function ChatView({ conversationId }: { conversationId: string }) {
               />
             )}
           </span>
-          <small className="muted">@{other.username}</small>
+          <small className="muted">
+            {typingVisible ? 'digitando…' : `@${other.username}`}
+          </small>
         </div>
       </header>
 
       <div className="chat-messages" ref={messagesRef}>
-        {conv.messages.map((message) => {
-          const mine = message.senderUid === me?.uid;
-          const sharedPost = message.postId
-            ? posts.find((p) => p.id === message.postId)
-            : undefined;
-          return (
-            <div key={message.id} className={`chat-bubble${mine ? ' is-mine' : ''}`}>
-              {message.playlist ? (
-                <PlaylistCard playlist={message.playlist} compact />
-              ) : message.flyer ? (
-                <SharedFlyerCard flyer={message.flyer} />
-              ) : sharedPost ? (
-                <div className="shared-post">
-                  <strong>
-                    {sharedPost.playlist
-                      ? `🎧 Playlist: ${sharedPost.playlist.name}`
-                      : sharedPost.tune
-                        ? `🎵 ${sharedPost.tune.title} — ${sharedPost.tune.artist}`
-                        : (sharedPost.mediaLabel ?? 'Post compartilhado')}
-                  </strong>
-                  <p>{sharedPost.text}</p>
-                  <small>Post de @{users[sharedPost.authorUid]?.username}</small>
-                </div>
-              ) : (
-                <p>{message.text}</p>
-              )}
-              <small className="chat-meta">
-                {message.timeLabel}
-                {mine &&
-                  (conv.otherLastReadMs && (message.createdMs ?? 0) <= conv.otherLastReadMs ? (
-                    <span className="chat-seen" aria-label="Visualizado">
-                      {' '}
-                      ✓✓
-                    </span>
-                  ) : (
-                    <span className="chat-sent" aria-label="Enviado">
-                      {' '}
-                      ✓
-                    </span>
-                  ))}
-              </small>
-            </div>
-          );
-        })}
+        {conv.messages.map((message) => (
+          <ChatBubble
+            key={message.id}
+            message={message}
+            mine={message.senderUid === me?.uid}
+            seen={Boolean(
+              conv.otherLastReadMs && (message.createdMs ?? 0) <= conv.otherLastReadMs,
+            )}
+            authorName={(uid) =>
+              uid === me?.uid ? 'Você' : (users[uid]?.name.split(' ')[0] ?? '')
+            }
+            sharedPost={
+              message.postId ? posts.find((post) => post.id === message.postId) : undefined
+            }
+            sharedPostAuthor={
+              message.postId
+                ? users[posts.find((post) => post.id === message.postId)?.authorUid ?? '']
+                    ?.username
+                : undefined
+            }
+            onReply={() => startReply(message)}
+            onLongPress={() => setMenuMessage(message)}
+          />
+        ))}
+        {typingVisible && (
+          <div className="typing-row" aria-label={`${other.name} está digitando`}>
+            <Avatar name={other.name} hue={other.bannerHue} photoUrl={other.photoUrl} size={28} />
+            <span className="typing-bubble" aria-hidden="true">
+              <span />
+              <span />
+              <span />
+            </span>
+          </div>
+        )}
       </div>
+
+      {replyTo && (
+        <div className="reply-bar">
+          <span className="reply-bar-main">
+            <strong>
+              Respondendo a{' '}
+              {replyTo.senderUid === me?.uid ? 'você mesmo' : other.name.split(' ')[0]}
+            </strong>
+            <small>{messageSnippet(replyTo)}</small>
+          </span>
+          <button
+            type="button"
+            className="icon-btn"
+            onClick={() => setReplyTo(null)}
+            aria-label="Cancelar resposta"
+          >
+            <XIcon size={16} />
+          </button>
+        </div>
+      )}
 
       <form
         className="chat-form"
         onSubmit={(e) => {
           e.preventDefault();
-          sendChatMessage(conv.id, text);
+          if (!text.trim()) return;
+          sendChatMessage(
+            conv.id,
+            text,
+            replyTo
+              ? {
+                  id: replyTo.id,
+                  senderUid: replyTo.senderUid,
+                  text: messageSnippet(replyTo).slice(0, 160),
+                }
+              : undefined,
+          );
           setText('');
+          setReplyTo(null);
+          setTyping(null);
+          lastTypingSentRef.current = 0;
         }}
       >
         <input
+          ref={inputRef}
           value={text}
-          onChange={(e) => setText(e.target.value)}
+          onChange={(e) => {
+            setText(e.target.value);
+            // Sinal de digitando no máximo a cada 2s; campo vazio limpa.
+            const now = Date.now();
+            if (!e.target.value.trim()) {
+              setTyping(null);
+              lastTypingSentRef.current = 0;
+            } else if (now - lastTypingSentRef.current > 2000) {
+              lastTypingSentRef.current = now;
+              setTyping(conv.id);
+            }
+          }}
+          onBlur={() => setTyping(null)}
           placeholder={`Mensagem para ${other.name.split(' ')[0]}…`}
           aria-label="Escrever mensagem"
         />
@@ -980,13 +1215,187 @@ function ChatView({ conversationId }: { conversationId: string }) {
           <SendIcon size={19} />
         </button>
       </form>
+
+      {menuMessage && (
+        <LongPressSheet title="Mensagem" onClose={() => setMenuMessage(null)}>
+          {!menuMessage.deleted && (
+            <button
+              type="button"
+              className="coletivo-menu-item menu-item-with-icon"
+              onClick={() => {
+                startReply(menuMessage);
+                setMenuMessage(null);
+              }}
+            >
+              <ReplyIcon size={18} /> Responder
+            </button>
+          )}
+          {menuMessage.senderUid === me?.uid && !menuMessage.deleted && (
+            <button
+              type="button"
+              className="coletivo-menu-item coletivo-menu-item--danger menu-item-with-icon"
+              onClick={() => setConfirmDeleteMessage(true)}
+            >
+              <TrashIcon size={18} /> Excluir mensagem
+            </button>
+          )}
+          {confirmDeleteMessage && (
+            <div className="coletivo-confirm-actions">
+              <button
+                type="button"
+                className="btn btn--ghost"
+                onClick={() => setConfirmDeleteMessage(false)}
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                className="btn btn--danger"
+                onClick={() => {
+                  deleteChatMessage(conv.id, menuMessage.id);
+                  if (replyTo?.id === menuMessage.id) setReplyTo(null);
+                  setConfirmDeleteMessage(false);
+                  setMenuMessage(null);
+                }}
+              >
+                Excluir pra todos
+              </button>
+            </div>
+          )}
+        </LongPressSheet>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Bolha da conversa: segurar abre Responder/Excluir; arrastar pra direita
+ * responde direto (estilo Instagram). Citação da resposta fica acima.
+ */
+function ChatBubble({
+  message,
+  mine,
+  seen,
+  authorName,
+  sharedPost,
+  sharedPostAuthor,
+  onReply,
+  onLongPress,
+}: {
+  message: ChatMessage;
+  mine: boolean;
+  seen: boolean;
+  authorName: (uid: string) => string;
+  sharedPost?: { playlist?: { name: string }; tune?: { title: string; artist: string }; mediaLabel?: string; text: string };
+  sharedPostAuthor?: string;
+  onReply: () => void;
+  onLongPress: () => void;
+}) {
+  const [dragX, setDragX] = useState(0);
+  const dragStart = useRef<{ x: number; y: number } | null>(null);
+  const longPress = useLongPress(onLongPress);
+
+  return (
+    <div
+      className={`chat-bubble${mine ? ' is-mine' : ''}${message.deleted ? ' is-deleted' : ''}`}
+      style={dragX ? { transform: `translateX(${dragX}px)`, transition: 'none' } : undefined}
+      onPointerDown={(e) => {
+        dragStart.current = { x: e.clientX, y: e.clientY };
+        longPress.handlers.onPointerDown(e);
+      }}
+      onPointerMove={(e) => {
+        longPress.handlers.onPointerMove(e);
+        const start = dragStart.current;
+        if (!start || message.deleted) return;
+        const dx = e.clientX - start.x;
+        const dy = e.clientY - start.y;
+        if (dx > 8 && dx > Math.abs(dy)) setDragX(Math.min(dx, 72));
+      }}
+      onPointerUp={() => {
+        longPress.handlers.onPointerUp();
+        if (dragX >= 48) onReply();
+        setDragX(0);
+        dragStart.current = null;
+      }}
+      onPointerLeave={() => {
+        longPress.handlers.onPointerLeave();
+        setDragX(0);
+        dragStart.current = null;
+      }}
+      onPointerCancel={() => {
+        longPress.handlers.onPointerCancel();
+        setDragX(0);
+        dragStart.current = null;
+      }}
+      onContextMenu={longPress.handlers.onContextMenu}
+    >
+      {message.replyTo && !message.deleted && (
+        <span className="chat-quote">
+          <strong>{authorName(message.replyTo.senderUid)}</strong>
+          <span>{message.replyTo.text}</span>
+        </span>
+      )}
+      {message.deleted ? (
+        <p className="chat-deleted-text">Mensagem excluída</p>
+      ) : message.playlist ? (
+        <PlaylistCard playlist={message.playlist} compact />
+      ) : message.flyer ? (
+        <SharedFlyerCard flyer={message.flyer} />
+      ) : sharedPost ? (
+        <div className="shared-post">
+          <strong>
+            {sharedPost.playlist
+              ? `🎧 Playlist: ${sharedPost.playlist.name}`
+              : sharedPost.tune
+                ? `🎵 ${sharedPost.tune.title} — ${sharedPost.tune.artist}`
+                : (sharedPost.mediaLabel ?? 'Post compartilhado')}
+          </strong>
+          <p>{sharedPost.text}</p>
+          <small>Post de @{sharedPostAuthor}</small>
+        </div>
+      ) : (
+        <p>{message.text}</p>
+      )}
+      <small className="chat-meta">
+        {message.timeLabel}
+        {mine &&
+          !message.deleted &&
+          (seen ? (
+            <span className="chat-seen" aria-label="Visualizado">
+              {' '}
+              ✓✓
+            </span>
+          ) : (
+            <span className="chat-sent" aria-label="Enviado">
+              {' '}
+              ✓
+            </span>
+          ))}
+      </small>
     </div>
   );
 }
 
 /** Carrossel de coletivos sugeridos: os que a pessoa ainda não participa nem criou. */
 function SuggestedColetivos() {
-  const { coletivos, me, openColetivo, toggleJoinColetivo } = useApp();
+  const { coletivos, me, openColetivo, toggleJoinColetivo, togglePinColetivo } = useApp();
+  const [pinMenu, setPinMenu] = useState<Coletivo | null>(null);
+  const pinTimer = useRef<number | null>(null);
+  const pinFired = useRef(false);
+  const pinnedIds = new Set(me?.pinnedColetivoIds ?? []);
+  const startPinPress = (coletivo: Coletivo) => {
+    pinFired.current = false;
+    if (pinTimer.current) window.clearTimeout(pinTimer.current);
+    pinTimer.current = window.setTimeout(() => {
+      pinFired.current = true;
+      navigator.vibrate?.(12);
+      setPinMenu(coletivo);
+    }, 450);
+  };
+  const cancelPinPress = () => {
+    if (pinTimer.current) window.clearTimeout(pinTimer.current);
+    pinTimer.current = null;
+  };
   const suggested = coletivos
     .filter(
       (c) => !c.joinedByMe && c.ownerUid !== me?.uid && !(me && c.memberUids.includes(me.uid)),
@@ -1003,8 +1412,19 @@ function SuggestedColetivos() {
             <button
               type="button"
               className="suggest-card-main"
-              onClick={() => openColetivo(coletivo.id)}
-              aria-label={`Ver ${coletivo.name}`}
+              onClick={() => {
+                if (pinFired.current) {
+                  pinFired.current = false;
+                  return;
+                }
+                openColetivo(coletivo.id);
+              }}
+              onPointerDown={() => startPinPress(coletivo)}
+              onPointerUp={cancelPinPress}
+              onPointerLeave={cancelPinPress}
+              onPointerCancel={cancelPinPress}
+              onContextMenu={(e) => e.preventDefault()}
+              aria-label={`Ver ${coletivo.name} (segure para fixar)`}
             >
               <ColetivoAvatar
                 name={coletivo.name}
@@ -1012,7 +1432,15 @@ function SuggestedColetivos() {
                 photoUrl={coletivo.photoUrl || undefined}
                 size={56}
               />
-              <span className="suggest-card-name">{coletivo.name}</span>
+              <span className="suggest-card-name">
+                {coletivo.name}
+                {pinnedIds.has(coletivo.id) && (
+                  <span className="pinned-mark" aria-label="Coletivo fixado">
+                    {' '}
+                    <PinIcon size={12} />
+                  </span>
+                )}
+              </span>
               <span className="suggest-card-sub">
                 {coletivo.memberUids.length}{' '}
                 {coletivo.memberUids.length === 1 ? 'membro' : 'membros'}
@@ -1036,12 +1464,86 @@ function SuggestedColetivos() {
           </div>
         ))}
       </div>
+      {pinMenu && (
+        <LongPressSheet title={pinMenu.name} onClose={() => setPinMenu(null)}>
+          <button
+            type="button"
+            className="coletivo-menu-item menu-item-with-icon"
+            onClick={() => {
+              togglePinColetivo(pinMenu.id);
+              setPinMenu(null);
+            }}
+          >
+            <PinIcon size={18} />{' '}
+            {pinnedIds.has(pinMenu.id) ? 'Desfixar coletivo' : 'Fixar coletivo'}
+          </button>
+        </LongPressSheet>
+      )}
     </section>
   );
 }
 
+/** Linha de coletivo da lista: segurar fixa/desfixa no topo. */
+function ColetivoRow({ coletivo }: { coletivo: Coletivo }) {
+  const { me, openColetivo, togglePinColetivo } = useApp();
+  const [menuOpen, setMenuOpen] = useState(false);
+  const longPress = useLongPress(() => setMenuOpen(true));
+  const pinned = (me?.pinnedColetivoIds ?? []).includes(coletivo.id);
+  return (
+    <>
+      <button
+        type="button"
+        className="list-row coletivo-container"
+        onClick={() => {
+          if (longPress.consumeClick()) return;
+          openColetivo(coletivo.id);
+        }}
+        {...longPress.handlers}
+        aria-label={`${coletivo.name} (segure para fixar)`}
+      >
+        <ColetivoAvatar
+          name={coletivo.name}
+          hue={coletivo.hue}
+          photoUrl={coletivo.photoUrl}
+          size={50}
+        />
+        <span className="list-row-main">
+          <strong>
+            {coletivo.name}
+            {coletivo.isPrivate ? ' • Privado' : ''}
+            {pinned && (
+              <span className="pinned-mark" aria-label="Coletivo fixado">
+                {' '}
+                <PinIcon size={13} />
+              </span>
+            )}
+          </strong>
+          <small>{coletivo.description}</small>
+          <small>
+            {coletivo.memberUids.length} membros • {coletivo.onlineUids.length} online
+          </small>
+        </span>
+      </button>
+      {menuOpen && (
+        <LongPressSheet title={coletivo.name} onClose={() => setMenuOpen(false)}>
+          <button
+            type="button"
+            className="coletivo-menu-item menu-item-with-icon"
+            onClick={() => {
+              togglePinColetivo(coletivo.id);
+              setMenuOpen(false);
+            }}
+          >
+            <PinIcon size={18} /> {pinned ? 'Desfixar coletivo' : 'Fixar coletivo'}
+          </button>
+        </LongPressSheet>
+      )}
+    </>
+  );
+}
+
 export function ColetivosPage() {
-  const { coletivos, conversations, coletivoId, conversationId, openColetivo, setCreateKind, me } =
+  const { coletivos, conversations, coletivoId, conversationId, setCreateKind, me } =
     useApp();
   const alreadyHasColetivo = Boolean(me && coletivos.some((c) => c.ownerUid === me.uid));
   const [showAllMessages, setShowAllMessages] = useState(false);
@@ -1074,31 +1576,15 @@ export function ColetivosPage() {
 
         <SuggestedColetivos />
 
-        {coletivos.map((coletivo) => (
-          <button
-            key={coletivo.id}
-            type="button"
-            className="list-row coletivo-container"
-            onClick={() => openColetivo(coletivo.id)}
-          >
-            <ColetivoAvatar
-              name={coletivo.name}
-              hue={coletivo.hue}
-              photoUrl={coletivo.photoUrl}
-              size={50}
-            />
-            <span className="list-row-main">
-              <strong>
-                {coletivo.name}
-                {coletivo.isPrivate ? ' • Privado' : ''}
-              </strong>
-              <small>{coletivo.description}</small>
-              <small>
-                {coletivo.memberUids.length} membros • {coletivo.onlineUids.length} online
-              </small>
-            </span>
-          </button>
-        ))}
+        {[...coletivos]
+          .sort(
+            (a, b) =>
+              Number((me?.pinnedColetivoIds ?? []).includes(b.id)) -
+              Number((me?.pinnedColetivoIds ?? []).includes(a.id)),
+          )
+          .map((coletivo) => (
+            <ColetivoRow key={coletivo.id} coletivo={coletivo} />
+          ))}
         {coletivos.length === 0 && <p className="muted empty-note">Nenhum coletivo ainda.</p>}
       </section>
     </div>
