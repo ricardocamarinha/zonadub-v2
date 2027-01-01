@@ -758,6 +758,18 @@ export function ProfilePage({ viewingUid }: { viewingUid?: string }) {
                 aria-label="Buscar tune no Para você"
               />
             </label>
+            {user.pinnedMusic?.title && (
+              <button
+                type="button"
+                className="btn btn--ghost btn--small btn--danger-ghost pinned-music-remove"
+                onClick={() => {
+                  updateMe({ pinnedMusic: undefined });
+                  showToast('Música fixada removida');
+                }}
+              >
+                <TrashIcon size={16} /> Remover música fixada
+              </button>
+            )}
             {paraVoceTunes.length === 0 ? (
               <p className="muted">
                 {paraVoceQuery.trim()
@@ -771,10 +783,13 @@ export function ProfilePage({ viewingUid }: { viewingUid?: string }) {
                   const tunePost = posts.find((post) => post.tune?.id === tune.id);
                   const saved = Boolean(tunePost?.savedByMe);
                   return (
-                    <div key={tune.id} className="favorite-tune-row">
+                    <div
+                      key={tune.id}
+                      className={`favorite-tune${selected ? ' is-selected' : ''}`}
+                    >
                       <button
                         type="button"
-                        className={`favorite-tune${selected ? ' is-selected' : ''}`}
+                        className="favorite-tune-main"
                         aria-pressed={selected}
                         onClick={() => setPickerTune(tune)}
                       >
@@ -825,18 +840,6 @@ export function ProfilePage({ viewingUid }: { viewingUid?: string }) {
                   showToast('Música fixada atualizada!');
                 }}
               />
-            )}
-            {user.pinnedMusic?.title && (
-              <button
-                type="button"
-                className="btn btn--ghost btn--small btn--danger-ghost pinned-music-remove"
-                onClick={() => {
-                  updateMe({ pinnedMusic: undefined });
-                  showToast('Música fixada removida');
-                }}
-              >
-                <TrashIcon size={16} /> Remover música fixada
-              </button>
             )}
           </div>
           <button type="submit" className="btn btn--primary btn--block">
