@@ -48,6 +48,45 @@ function LazySheet({ open, component: Component }: { open: boolean; component: C
   );
 }
 
+/**
+ * Tela neutra de sessão: enquanto o login salvo ainda está sendo resolvido
+ * (ou o serviço está indisponível), é só isto que aparece — nunca a tela de
+ * deslogado piscando para quem já está logado.
+ */
+function SessionGate({ unavailable }: { unavailable: boolean }) {
+  return (
+    <div className="app-shell">
+      <main className="app-main">
+        <div
+          className="page auth-page"
+          role="status"
+          aria-label={unavailable ? 'Indisponível' : 'Carregando'}
+        >
+          <img src="/assets/logo-zonadub.webp" alt="ZonaDub" className="auth-logo" />
+          {unavailable ? (
+            <>
+              <p>ZonaDub indisponível no momento.</p>
+              <p className="auth-note">Tenta de novo em instantes.</p>
+              <button
+                type="button"
+                className="btn btn--primary"
+                onClick={() => window.location.reload()}
+              >
+                Tentar de novo
+              </button>
+            </>
+          ) : (
+            <>
+              <div className="skeleton skeleton--line short" aria-hidden="true" />
+              <p className="auth-note">Carregando…</p>
+            </>
+          )}
+        </div>
+      </main>
+    </div>
+  );
+}
+
 function Skeleton() {
   return (
     <div className="page skeleton-page" aria-label="Carregando">
@@ -61,14 +100,25 @@ function Skeleton() {
 }
 
 export function App() {
-  const { tab, profileUid, toast, notificationsOpen, sendTarget, createKind, playlistTune } =
-    useApp();
+  const {
+    tab,
+    profileUid,
+    toast,
+    notificationsOpen,
+    sendTarget,
+    createKind,
+    playlistTune,
+    authStatus,
+  } = useApp();
   const loading = useSkeleton(tab);
 
   // Depois que a Home já abriu e o aparelho está ocioso, baixa as abas
   // secundárias em segundo plano: trocar de aba fica instantâneo sem
   // pesar a abertura (e sem gastar dados em conexão econômica/lenta).
   useEffect(() => {
+    if (authStatus === 'loading' || authStatus === 'unconfigured' || authStatus === 'error') {
+      return;
+    }
     const conn = (navigator as { connection?: { saveData?: boolean; effectiveType?: string } })
       .connection;
     if (conn?.saveData || conn?.effectiveType === '2g' || conn?.effectiveType === 'slow-2g') return;
@@ -87,7 +137,12 @@ export function App() {
     }
     const id = window.setTimeout(prefetch, 3000);
     return () => window.clearTimeout(id);
-  }, []);
+  }, [authStatus]);
+
+  if (authStatus === 'loading') return <SessionGate unavailable={false} />;
+  if (authStatus === 'unconfigured' || authStatus === 'error') {
+    return <SessionGate unavailable />;
+  }
 
   return (
     <div className="app-shell">

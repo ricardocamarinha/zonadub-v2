@@ -8,22 +8,7 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import {
-  DEMO_ME_UID,
-  demoColetivos,
-  demoConversations,
-  demoFlyers,
-  demoNotifications,
-  demoPlaylists,
-  demoPosts,
-  demoUsers,
-  demoVenues,
-} from '../data/demo';
-import {
-  appendMessageToConversation,
-  appendMessageToPerson,
-  sortConversationsByLastActivity,
-} from '../lib/conversations';
+import { appendMessageToConversation, appendMessageToPerson } from '../lib/conversations';
 import { loadLastNavigation, saveLastMixerPart, saveLastTab } from '../lib/navigationState';
 import { mergeBackendUsers } from '../lib/sessionProfile';
 import { isFirebaseConfigured } from '../services/firebase/env';
@@ -42,6 +27,19 @@ import type {
 } from '../types';
 
 export type Theme = 'dark' | 'light';
+
+/**
+ * Estado da sessão:
+ * - 'loading': Firebase Auth ainda resolvendo a sessão salva (e, se logado,
+ *   o perfil ainda não confirmado) — mostrar só tela neutra de carregamento,
+ *   nunca a tela de deslogado.
+ * - 'signed-in': logado confirmado (perfil pode ainda não existir no
+ *   primeiro acesso, aguardando escolha do @).
+ * - 'signed-out': deslogado confirmado — só aqui aparece "Continuar com Google".
+ * - 'unconfigured': sem Firebase configurado — tela neutra de indisponível.
+ * - 'error': não deu para resolver a sessão/conectar — tela neutra de indisponível.
+ */
+export type AuthStatus = 'loading' | 'signed-in' | 'signed-out' | 'unconfigured' | 'error';
 export type CreateKind = 'text' | 'photo' | 'video' | 'post' | 'tune' | 'flyer' | 'coletivo' | null;
 export type { MixerPart };
 
@@ -58,6 +56,9 @@ interface AppStore {
   openLibrary: () => void;
   theme: Theme;
   toggleTheme: () => void;
+  authStatus: AuthStatus;
+  /** Uid da sessão Firebase (null deslogado); `me` é o perfil desse uid. */
+  meUid: string | null;
   me: UserProfile | null;
   users: Record<string, UserProfile>;
   posts: Post[];
@@ -106,8 +107,13 @@ interface AppStore {
   sendTarget: SendTarget | null;
   setSendTarget: (target: SendTarget | null) => void;
   // ações
-  loginDemo: (uid: string) => void;
-  registerDemo: (profile: UserProfile) => void;
+  /**
+   * Entra com um perfil real já confirmado (login Google com perfil
+   * existente ou conta recém-criada): fixa o perfil local até o snapshot
+   * do Firestore trazê-lo, sem voltar para a tela de login.
+   */
+  enterWithProfile: (profile: UserProfile) => void;
+  /** @deprecated Alias de enterWithProfile; migrar os usos e remover. */
   logout: () => void;
   updateMe: (patch: Partial<UserProfile>) => void;
   toggleLike: (postId: string) => void;
@@ -146,7 +152,7 @@ interface AppStore {
   earnCredits: (amount: number) => void;
   spendCredits: (amount: number) => boolean;
   markNotificationsRead: () => void;
-  /** Tunes importadas do celular (aba Minhas); vivem na sessão do demo. */
+  /** Tunes importadas do celular (aba Minhas), persistidas por usuário. */
   importedTunes: Tune[];
   addImportedTune: (tune: Tune) => void;
   /** Sirenes importadas do celular, persistidas por usuário no modo real. */
@@ -171,8 +177,8 @@ export function nextId(prefix: string): string {
   return `${prefix}-${idCounter}`;
 }
 
-/** Com Firebase configurado, os dados vêm do Firestore; sem, modo demo local. */
-const REAL = isFirebaseConfigured;
+/** Sem Firebase configurado não há dados nem login: só tela de indisponível. */
+const CONFIGURED = isFirebaseConfigured;
 
 export function AppProvider({ children }: { children: ReactNode }) {
   // Reabre onde a pessoa estava: só aba principal e parte do Mixer.
@@ -182,17 +188,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [mixerPart, setMixerPart] = useState<MixerPart>(initialNavigation.mixerPart);
   const [importedTunes, setImportedTunes] = useState<Tune[]>([]);
   const [theme, setTheme] = useState<Theme>('dark');
-  const [users, setUsers] = useState(REAL ? {} : demoUsers);
-  const [meUid, setMeUid] = useState<string | null>(REAL ? null : DEMO_ME_UID);
-  const [posts, setPosts] = useState<Post[]>(REAL ? [] : demoPosts);
-  const [flyers, setFlyers] = useState<Flyer[]>(REAL ? [] : demoFlyers);
-  const [venues, setVenues] = useState<Venue[]>(REAL ? [] : demoVenues);
-  const [coletivos, setColetivos] = useState<Coletivo[]>(REAL ? [] : demoColetivos);
-  const [conversations, setConversations] = useState<Conversation[]>(() =>
-    REAL ? [] : sortConversationsByLastActivity(demoConversations),
-  );
-  const [notifications, setNotifications] = useState<AppNotification[]>(REAL ? [] : demoNotifications);
-  const [following, setFollowing] = useState<Set<string>>(new Set(REAL ? [] : ['marina', 'bia', 'luh']));
+  // Estado inicial vazio real: tudo só aparece quando o backend emite.
+  const [authStatus, setAuthStatus] = useState<AuthStatus>(CONFIGURED ? 'loading' : 'unconfigured');
+  const [users, setUsers] = useState<Record<string, UserProfile>>({});
+  const [meUid, setMeUid] = useState<string | null>(null);
+  const [posts, setPosts] = useState<Post[]>([]);
+  const [flyers, setFlyers] = useState<Flyer[]>([]);
+  const [venues, setVenues] = useState<Venue[]>([]);
+  const [coletivos, setColetivos] = useState<Coletivo[]>([]);
+  const [conversations, setConversations] = useState<Conversation[]>([]);
+  const [notifications, setNotifications] = useState<AppNotification[]>([]);
+  const [following, setFollowing] = useState<Set<string>>(new Set());
   const [followRequested, setFollowRequested] = useState<Set<string>>(new Set());
   // Estado apenas em memória: ao atualizar a página, volta vazio e quem já era
   // seguido aparece nos posts só com foto e nome, sem o botão "Seguindo".
@@ -208,12 +214,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
   // até o snapshot de users trazer o doc (senão volta pro login sem refresh).
   const localProfileRef = useRef<UserProfile | null>(null);
   const meUidRef = useRef<string | null>(null);
+  // Uid da assinatura atual do backend (undefined = ainda nenhuma); evita
+  // re-assinar — e voltar para 'loading' — se o auth emitir o mesmo uid.
+  const subscribedUidRef = useRef<string | null | undefined>(undefined);
+  const authResolvedRef = useRef(false);
+  const sessionTimerRef = useRef<number | null>(null);
 
   const [profileUid, setProfileUid] = useState<string | null>(null);
   const [coletivoId, setColetivoId] = useState<string | null>(null);
   const [conversationId, setConversationId] = useState<string | null>(null);
-  const conversationIdRef = useRef<string | null>(null);
-  conversationIdRef.current = conversationId;
   const [focusVenueId, setFocusVenueId] = useState<string | null>(null);
   const [focusFlyer, setFocusFlyer] = useState<Flyer | null>(null);
   const [focusPostId, setFocusPostId] = useState<string | null>(null);
@@ -221,10 +230,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [createKind, setCreateKind] = useState<CreateKind>(null);
   const [composerDraft, setComposerDraft] = useState('');
   const [sendTarget, setSendTarget] = useState<SendTarget | null>(null);
-  const [playlists, setPlaylists] = useState<Playlist[]>(REAL ? [] : demoPlaylists);
+  const [playlists, setPlaylists] = useState<Playlist[]>([]);
   const [savedPlaylistIds, setSavedPlaylistIds] = useState<Set<string>>(new Set());
   const [playlistTune, setPlaylistTune] = useState<Tune | null>(null);
-  const [customSirens, setCustomSirens] = useState<{ id: string; name: string; audioUrl: string }[]>([]);
+  const [customSirens, setCustomSirens] = useState<
+    { id: string; name: string; audioUrl: string }[]
+  >([]);
 
   const me = meUid ? (users[meUid] ?? null) : null;
 
@@ -242,10 +253,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
     toastTimer.current = window.setTimeout(() => setToast(null), 3200);
   }, []);
 
-  /** Executa ação no Firestore (modo real); erro vira aviso curto, sem tela branca. */
+  /** Executa ação no Firestore; erro vira aviso curto, sem tela branca. */
   const backend = useCallback(
     (fn: (m: typeof import('../services/firebase/backend')) => Promise<unknown>) => {
-      if (!REAL) return;
+      if (!CONFIGURED) return;
       void import('../services/firebase/backend')
         .then(fn)
         .catch(() => showToast('Não deu para salvar agora. Confira sua internet.'));
@@ -253,57 +264,130 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [showToast],
   );
 
-  // Modo real: login Google persiste; dados em tempo real do Firestore.
+  // Dados pessoais da conta anterior não vazam para a próxima/deslogado.
+  const resetPersonalState = useCallback(() => {
+    setConversations([]);
+    setNotifications([]);
+    setFollowing(new Set());
+    setFollowRequested(new Set());
+    setJustFollowed(new Set());
+    setJustFollowRequested(new Set());
+    setBlocked(new Set());
+    setHiddenFrom(new Set());
+    setSavedPlaylistIds(new Set());
+    setImportedTunes([]);
+    setCustomSirens([]);
+  }, []);
+
+  // Sessão: o Firebase Auth restaura o login salvo no aparelho e só então
+  // emite o primeiro estado. Até lá authStatus fica 'loading' e o App mostra
+  // só a tela neutra — nunca "Continuar com Google" piscando para quem já
+  // está logado, nem conta de exemplo no meio.
   useEffect(() => {
-    if (!REAL) return;
+    if (!CONFIGURED) return;
     let unsubAuth: (() => void) | undefined;
     let unsubBackend: (() => void) | undefined;
     let cancelled = false;
+    const clearSessionTimer = () => {
+      if (sessionTimerRef.current) window.clearTimeout(sessionTimerRef.current);
+      sessionTimerRef.current = null;
+    };
+    // Sem resposta do auth (ex.: armazenamento do aparelho travado), cai na
+    // tela de indisponível em vez de carregar para sempre; se o auth emitir
+    // depois, o estado correto substitui o erro.
+    clearSessionTimer();
+    sessionTimerRef.current = window.setTimeout(() => {
+      if (!authResolvedRef.current) setAuthStatus('error');
+    }, 15000);
     void (async () => {
       const authMod = await import('../services/firebase/auth');
       const backendMod = await import('../services/firebase/backend');
       if (cancelled) return;
-      unsubAuth = authMod.watchAuth((user) => {
-        meUidRef.current = user?.uid ?? null;
-        if (!user) localProfileRef.current = null;
-        setMeUid(user?.uid ?? null);
-        setJustFollowed(new Set());
-        setJustFollowRequested(new Set());
-        unsubBackend?.();
-        unsubBackend = backendMod.subscribeBackend(
-          user?.uid ?? null,
-          (state) => {
-            setUsers(mergeBackendUsers(state.users, meUidRef.current, localProfileRef.current));
-            setPosts(state.posts);
-            setFlyers(state.flyers);
-            setVenues(state.venues);
-            setColetivos(state.coletivos);
-            setConversations(state.conversations);
-            setNotifications(state.notifications);
-            setFollowing(state.following);
-            setFollowRequested(state.followRequested);
-            setBlocked(state.blocked);
-            setHiddenFrom(state.hiddenFrom);
-            setPlaylists(state.playlists);
-            setSavedPlaylistIds(state.savedPlaylistIds);
-            setImportedTunes(state.importedTunes);
-            setCustomSirens(state.customSirens);
-          },
-          (msg) => showToast(msg),
-        );
-      });
-    })().catch(() => showToast('Não deu para conectar ao servidor.'));
+      unsubAuth = authMod.watchAuth(
+        (user) => {
+          const uid = user?.uid ?? null;
+          const firstResolution = !authResolvedRef.current;
+          authResolvedRef.current = true;
+          clearSessionTimer();
+          // Mesmo uid já assinado: nada muda (sem voltar para 'loading').
+          if (!firstResolution && uid === subscribedUidRef.current) return;
+          if (uid !== subscribedUidRef.current) resetPersonalState();
+          subscribedUidRef.current = uid;
+          meUidRef.current = uid;
+          if (!uid) {
+            localProfileRef.current = null;
+            setMeUid(null);
+            setAuthStatus('signed-out');
+          } else {
+            setMeUid(uid);
+            if (localProfileRef.current?.uid === uid) {
+              setAuthStatus('signed-in');
+            } else {
+              // Logado, mas o perfil ainda não foi confirmado pelo
+              // snapshot de users: segue 'loading' para o perfil não
+              // piscar a tela de deslogado. Se o snapshot demorar demais
+              // (sem conexão), entra mesmo assim e os dados chegam depois.
+              setAuthStatus('loading');
+              sessionTimerRef.current = window.setTimeout(() => {
+                if (meUidRef.current === uid) setAuthStatus('signed-in');
+              }, 10000);
+            }
+          }
+          unsubBackend?.();
+          unsubBackend = backendMod.subscribeBackend(
+            uid,
+            (state) => {
+              if (uid !== meUidRef.current) return; // emit de assinatura antiga
+              setUsers(mergeBackendUsers(state.users, meUidRef.current, localProfileRef.current));
+              setPosts(state.posts);
+              setFlyers(state.flyers);
+              setVenues(state.venues);
+              setColetivos(state.coletivos);
+              setConversations(state.conversations);
+              setNotifications(state.notifications);
+              setFollowing(state.following);
+              setFollowRequested(state.followRequested);
+              setBlocked(state.blocked);
+              setHiddenFrom(state.hiddenFrom);
+              setPlaylists(state.playlists);
+              setSavedPlaylistIds(state.savedPlaylistIds);
+              setImportedTunes(state.importedTunes);
+              setCustomSirens(state.customSirens);
+              if (uid && state.usersLoaded) {
+                clearSessionTimer();
+                setAuthStatus('signed-in');
+              }
+            },
+            (msg) => showToast(msg),
+          );
+        },
+        () => {
+          if (cancelled) return;
+          authResolvedRef.current = true;
+          clearSessionTimer();
+          setAuthStatus('error');
+        },
+      );
+    })().catch(() => {
+      if (cancelled) return;
+      clearSessionTimer();
+      setAuthStatus('error');
+      showToast('Não deu para conectar ao servidor.');
+    });
     return () => {
       cancelled = true;
+      clearSessionTimer();
+      // Remontagem (ex.: StrictMode) precisa re-assinar o backend.
+      subscribedUidRef.current = undefined;
       unsubAuth?.();
       unsubBackend?.();
     };
-  }, [showToast]);
+  }, [showToast, resetPersonalState]);
 
   // Presença online enquanto logado com perfil criado.
   const hasProfile = Boolean(meUid && users[meUid]);
   useEffect(() => {
-    if (!REAL || !meUid || !hasProfile) return;
+    if (!CONFIGURED || !meUid || !hasProfile) return;
     let stop: (() => void) | undefined;
     let cancelled = false;
     void import('../services/firebase/backend').then((m) => {
@@ -345,6 +429,24 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setPosts((prev) => prev.map((p) => (p.id === postId ? patch(p) : p)));
   }, []);
 
+  const enterWithProfile = useCallback(
+    (profile: UserProfile) => {
+      if (!CONFIGURED) return;
+      if (sessionTimerRef.current) window.clearTimeout(sessionTimerRef.current);
+      sessionTimerRef.current = null;
+      meUidRef.current = profile.uid;
+      localProfileRef.current = profile;
+      setJustFollowed(new Set());
+      setJustFollowRequested(new Set());
+      setUsers((prev) => ({ ...prev, [profile.uid]: profile }));
+      setMeUid(profile.uid);
+      setAuthStatus('signed-in');
+      setTabState('profile');
+      showToast(`Bem-vindo, ${profile.name.split(' ')[0]}!`);
+    },
+    [showToast],
+  );
+
   const store = useMemo<AppStore>(
     () => ({
       tab,
@@ -357,6 +459,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       },
       theme,
       toggleTheme,
+      authStatus,
+      meUid,
       me,
       users,
       posts,
@@ -402,9 +506,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       },
       openChatWith: (uid) => {
         const existing = conversations.find((c) => c.otherUid === uid);
-        const id =
-          existing?.id ?? (REAL && meUid ? [meUid, uid].sort().join('_') : nextId('conv'));
-        if (REAL && meUid && !existing) backend((m) => m.ensureConversation(meUid, uid));
+        const id = existing?.id ?? (meUid ? [meUid, uid].sort().join('_') : nextId('conv'));
+        if (meUid && !existing) backend((m) => m.ensureConversation(meUid, uid));
         if (!existing) {
           setConversations((prev) => [
             {
@@ -439,7 +542,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
       goToFlyer: (flyer) => {
         if (meUid && flyer.authorUid) {
           backend((m) =>
-            m.recordStatsEvent(meUid, 'flyerView', { targetUid: flyer.authorUid, flyerId: flyer.id }),
+            m.recordStatsEvent(meUid, 'flyerView', {
+              targetUid: flyer.authorUid,
+              flyerId: flyer.id,
+            }),
           );
         }
         setFocusFlyer(flyer);
@@ -474,35 +580,21 @@ export function AppProvider({ children }: { children: ReactNode }) {
       sendTarget,
       setSendTarget,
 
-      loginDemo: (uid) => {
-        meUidRef.current = uid;
-        localProfileRef.current = users[uid] ?? null;
-        setJustFollowed(new Set());
-        setJustFollowRequested(new Set());
-        setMeUid(uid);
-        setTabState('profile');
-        showToast(`Bem-vindo de volta, ${users[uid]?.name.split(' ')[0] ?? ''}!`);
-      },
-      registerDemo: (profile) => {
-        meUidRef.current = profile.uid;
-        localProfileRef.current = profile;
-        setJustFollowed(new Set());
-        setJustFollowRequested(new Set());
-        setUsers((prev) => ({ ...prev, [profile.uid]: profile }));
-        setMeUid(profile.uid);
-        setTabState('profile');
-        showToast('Conta criada! Configure seu perfil do seu jeito.');
-      },
+      enterWithProfile,
       logout: () => {
+        if (sessionTimerRef.current) window.clearTimeout(sessionTimerRef.current);
+        sessionTimerRef.current = null;
         meUidRef.current = null;
         localProfileRef.current = null;
-        setJustFollowed(new Set());
-        setJustFollowRequested(new Set());
+        resetPersonalState();
         setMeUid(null);
+        setAuthStatus(CONFIGURED ? 'signed-out' : 'unconfigured');
         setTabState('profile');
         setProfileUid(null);
-        if (isFirebaseConfigured) {
-          void import('../services/firebase/auth').then((m) => m.signOutFirebase());
+        if (CONFIGURED) {
+          void import('../services/firebase/auth')
+            .then((m) => m.signOutFirebase())
+            .catch(() => showToast('Não deu para sair agora. Tenta de novo.'));
         }
       },
       updateMe,
@@ -891,29 +983,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
           }),
         );
         const conv = conversations.find((c) => c.id === convId);
-        if (REAL && conv && me) {
+        if (conv && me) {
           backend((m) => m.sendMessageDoc(meUid, conv.otherUid, { text: text.trim() }, me.name));
-          return;
         }
-        // Resposta simulada do modo demo.
-        window.setTimeout(() => {
-          setConversations((prev) => {
-            const target = prev.find((c) => c.id === convId);
-            if (!target) return prev;
-            return appendMessageToConversation(
-              prev,
-              convId,
-              {
-                id: nextId('msg'),
-                senderUid: target.otherUid,
-                text: 'Fechado! Te vejo no baile 🔊',
-                timeLabel: 'agora',
-              },
-              Date.now(),
-              conversationIdRef.current === convId ? 0 : 1,
-            );
-          });
-        }, 1400);
       },
       markConversationRead: (id) => {
         setConversations((prev) => prev.map((c) => (c.id === id ? { ...c, unread: 0 } : c)));
@@ -979,7 +1051,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
           ...prev,
           [meUid]: { ...prev[meUid], credits: prev[meUid].credits + amount },
         }));
-        // Anúncio simulado nesta fase: saldo persiste com delta fixo validado nas regras.
+        // Saldo persiste com delta fixo validado nas regras do Firestore.
         backend((m) => m.adjustCredits(meUid, 10));
       },
       spendCredits: (amount) => {
@@ -1054,6 +1126,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       importedTunes,
       theme,
       toggleTheme,
+      authStatus,
       me,
       users,
       posts,
@@ -1089,6 +1162,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       patchPost,
       backend,
       customSirens,
+      enterWithProfile,
+      resetPersonalState,
     ],
   );
 
