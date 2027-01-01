@@ -6,7 +6,11 @@ import { SharedFlyerCard } from '../../components/FlyerCard';
 import { PostCard } from '../../components/PostCard';
 import { PlaylistCard } from '../../components/PlaylistUI';
 import { sortConversationsByLastActivity } from '../../lib/conversations';
+import { PhotoCameraButton, PhotoEditorSheet } from '../../components/PhotoEditor';
+import { uploadOrDataUrl } from '../../lib/upload';
+import { isFirebaseConfigured } from '../../services/firebase/env';
 import type { Coletivo, Conversation } from '../../types';
+import '../../styles/area-profile.css';
 
 function lastMessageLabel(conv: Conversation, meUid?: string): string {
   const last = conv.messages[conv.messages.length - 1];
@@ -98,9 +102,43 @@ function AllMessages({
 }
 
 function ColetivoDetail({ coletivo }: { coletivo: Coletivo }) {
-  const { users, posts, openColetivo, toggleJoinColetivo, setCreateKind, openProfile } = useApp();
+  const {
+    users,
+    posts,
+    openColetivo,
+    toggleJoinColetivo,
+    setCreateKind,
+    openProfile,
+    me,
+    showToast,
+  } = useApp();
   const [onlineExpanded, setOnlineExpanded] = useState(false);
   const [showMembers, setShowMembers] = useState(false);
+  // Foto/banner do dono: mesma folha de opções do perfil. O store não tem
+  // ação de atualizar coletivo, então grava direto no Firestore (as regras
+  // permitem o dono editar) com prévia local até o snapshot confirmar.
+  const isOwner = Boolean(me && coletivo.ownerUid === me.uid);
+  const [photoSheet, setPhotoSheet] = useState<'photoUrl' | 'bannerUrl' | null>(null);
+  const [mediaOverride, setMediaOverride] = useState<{ photoUrl?: string; bannerUrl?: string }>({});
+  const photoUrl = mediaOverride.photoUrl ?? coletivo.photoUrl;
+  const bannerUrl = mediaOverride.bannerUrl ?? coletivo.bannerUrl;
+
+  const saveColetivoImage = async (field: 'photoUrl' | 'bannerUrl', url: string) => {
+    const previous = mediaOverride[field];
+    setMediaOverride((prev) => ({ ...prev, [field]: url }));
+    try {
+      if (!isFirebaseConfigured) throw new Error('Firebase não configurado.');
+      const [{ db }, { doc, updateDoc }] = await Promise.all([
+        import('../../services/firebase/config'),
+        import('firebase/firestore'),
+      ]);
+      if (!db) throw new Error('Firebase não configurado.');
+      await updateDoc(doc(db, 'coletivos', coletivo.id), { [field]: url });
+    } catch (err) {
+      setMediaOverride((prev) => ({ ...prev, [field]: previous }));
+      throw err;
+    }
+  };
   const online = coletivo.onlineUids.map((uid) => users[uid]).filter(Boolean);
   const members = coletivo.memberUids.map((uid) => users[uid]).filter(Boolean);
   const visibleOnline = onlineExpanded ? online : online.slice(0, 3);
@@ -147,23 +185,51 @@ function ColetivoDetail({ coletivo }: { coletivo: Coletivo }) {
         <ChevronLeftIcon size={20} /> Coletivos
       </button>
       <div
-        className="coletivo-banner"
-        role="img"
-        aria-label={`Banner do ${coletivo.name}`}
+        className={`coletivo-banner${isOwner ? ' is-editable' : ''}`}
+        role={isOwner ? 'button' : 'img'}
+        tabIndex={isOwner ? 0 : undefined}
+        aria-label={isOwner ? 'Alterar banner do coletivo' : `Banner do ${coletivo.name}`}
+        onClick={isOwner ? () => setPhotoSheet('bannerUrl') : undefined}
+        onKeyDown={
+          isOwner
+            ? (e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  setPhotoSheet('bannerUrl');
+                }
+              }
+            : undefined
+        }
         style={{
-          backgroundImage: coletivo.bannerUrl
-            ? `url(${coletivo.bannerUrl})`
+          backgroundImage: bannerUrl
+            ? `url(${bannerUrl})`
             : `linear-gradient(140deg, hsl(${coletivo.hue} 60% 34%), hsl(${(coletivo.hue + 80) % 360} 65% 18%))`,
         }}
-      />
+      >
+        {isOwner && (
+          <PhotoCameraButton
+            label="Alterar banner do coletivo"
+            onClick={() => setPhotoSheet('bannerUrl')}
+          />
+        )}
+      </div>
       <header className="coletivo-head">
-        <span className="coletivo-head-avatar">
-          <ColetivoAvatar
+        <span className="coletivo-head-avatar photo-edit-wrap">
+          <Avatar
             name={coletivo.name}
             hue={coletivo.hue}
-            photoUrl={coletivo.photoUrl}
+            photoUrl={photoUrl || undefined}
             size={64}
+            onClick={isOwner ? () => setPhotoSheet('photoUrl') : undefined}
+            label={isOwner ? 'Alterar foto do coletivo' : coletivo.name}
           />
+          {isOwner && (
+            <PhotoCameraButton
+              small
+              label="Alterar foto do coletivo"
+              onClick={() => setPhotoSheet('photoUrl')}
+            />
+          )}
         </span>
         <div>
           <h1>{coletivo.name}</h1>
@@ -236,6 +302,27 @@ function ColetivoDetail({ coletivo }: { coletivo: Coletivo }) {
       {coletivoPosts.map((post) => (
         <PostCard key={post.id} post={post} />
       ))}
+
+      {isOwner && photoSheet && (
+        <PhotoEditorSheet
+          title={photoSheet === 'photoUrl' ? 'Foto do coletivo' : 'Banner do coletivo'}
+          currentUrl={(photoSheet === 'photoUrl' ? photoUrl : bannerUrl) || undefined}
+          aspect={photoSheet === 'photoUrl' ? 1 : 3}
+          round={photoSheet === 'photoUrl'}
+          onClose={() => setPhotoSheet(null)}
+          onSaveFile={async (file) => {
+            const url = await uploadOrDataUrl(me?.uid, 'profile', file, true);
+            await saveColetivoImage(photoSheet, url);
+            showToast(photoSheet === 'photoUrl' ? 'Foto atualizada!' : 'Banner atualizado!');
+          }}
+          onRemove={async () => {
+            // '' (não undefined): o sanitize do backend apaga undefined e a
+            // remoção não persistiria; vazio é falsy em toda exibição.
+            await saveColetivoImage(photoSheet, '');
+            showToast(photoSheet === 'photoUrl' ? 'Foto removida' : 'Banner removido');
+          }}
+        />
+      )}
     </div>
   );
 }
@@ -356,6 +443,65 @@ function ChatView({ conversationId }: { conversationId: string }) {
   );
 }
 
+/** Carrossel de coletivos sugeridos: os que a pessoa ainda não participa nem criou. */
+function SuggestedColetivos() {
+  const { coletivos, me, openColetivo, toggleJoinColetivo } = useApp();
+  const suggested = coletivos
+    .filter(
+      (c) => !c.joinedByMe && c.ownerUid !== me?.uid && !(me && c.memberUids.includes(me.uid)),
+    )
+    .sort((a, b) => b.memberUids.length - a.memberUids.length)
+    .slice(0, 10);
+  if (suggested.length === 0) return null;
+  return (
+    <section aria-label="Coletivos sugeridos" className="suggest-section suggest-section--in-page">
+      <h3 className="suggest-title">Coletivos sugeridos</h3>
+      <div className="suggest-carousel">
+        {suggested.map((coletivo) => (
+          <div key={coletivo.id} className="suggest-card">
+            <button
+              type="button"
+              className="suggest-card-main"
+              onClick={() => openColetivo(coletivo.id)}
+              aria-label={`Ver ${coletivo.name}`}
+            >
+              <ColetivoAvatar
+                name={coletivo.name}
+                hue={coletivo.hue}
+                photoUrl={coletivo.photoUrl || undefined}
+                size={56}
+              />
+              <span className="suggest-card-name">{coletivo.name}</span>
+              <span className="suggest-card-sub">
+                {coletivo.memberUids.length}{' '}
+                {coletivo.memberUids.length === 1 ? 'membro' : 'membros'}
+              </span>
+            </button>
+            <div className="suggest-card-actions">
+              {me && (
+                <button
+                  type="button"
+                  className="btn btn--primary btn--small"
+                  onClick={() => toggleJoinColetivo(coletivo.id)}
+                >
+                  Entrar
+                </button>
+              )}
+              <button
+                type="button"
+                className="btn btn--ghost btn--small"
+                onClick={() => openColetivo(coletivo.id)}
+              >
+                Ver
+              </button>
+            </div>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 export function ColetivosPage() {
   const { coletivos, conversations, coletivoId, conversationId, openColetivo, setCreateKind, me } =
     useApp();
@@ -364,7 +510,7 @@ export function ColetivosPage() {
 
   if (conversationId) return <ChatView conversationId={conversationId} />;
   const open = coletivos.find((c) => c.id === coletivoId);
-  if (open) return <ColetivoDetail coletivo={open} />;
+  if (open) return <ColetivoDetail key={open.id} coletivo={open} />;
   if (showAllMessages) {
     return <AllMessages conversations={conversations} onBack={() => setShowAllMessages(false)} />;
   }
@@ -376,16 +522,8 @@ export function ColetivosPage() {
       <section aria-label="Coletivos" className="coletivos-section">
         <div className="section-head">
           <h2 className="page-title">Coletivos</h2>
-          {alreadyHasColetivo ? (
-            <button
-              type="button"
-              className="btn btn--ghost btn--small section-head-btn"
-              disabled
-              title="Cada conta só pode criar um coletivo"
-            >
-              Você já tem um coletivo
-            </button>
-          ) : (
+          {/* Já criou o seu (1 por conta): nenhum botão — some de vez. */}
+          {!alreadyHasColetivo && (
             <button
               type="button"
               className="btn btn--primary btn--small section-head-btn"
@@ -395,6 +533,8 @@ export function ColetivosPage() {
             </button>
           )}
         </div>
+
+        <SuggestedColetivos />
 
         {coletivos.map((coletivo) => (
           <button
