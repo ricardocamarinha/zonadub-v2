@@ -11,7 +11,7 @@ import { Capacitor } from '@capacitor/core';
  *    com a prova da recompensa;
  * 3) a função credita +10 no Firestore e registra no creditLedger.
  *
- * Sem IDs configurados (.env), roda o anúncio SIMULADO do modo demo.
+ * Sem IDs configurados (.env), roda o anúncio simulado.
  */
 
 export const CREDITS_PER_AD = 10;
@@ -28,10 +28,10 @@ export function isAdsConfigured(): boolean {
  * Exibe o anúncio premiado. Resolve `true` se a recompensa foi conquistada.
  * A integração nativa usa o plugin @capacitor-community/admob (instalar e
  * configurar o App ID no AndroidManifest — passo a passo no README).
- * Aqui fica a interface pronta; no demo, quem chama mostra a tela simulada.
+ * Interface pronta; sem IDs, quem chama mostra a tela simulada.
  */
 export async function showRewardedAd(): Promise<boolean> {
-  if (!isAdsConfigured()) return false; // chamador cai para o anúncio simulado (demo)
+  if (!isAdsConfigured()) return false; // chamador cai para o anúncio simulado
   // TODO(integração): chamar o plugin AdMob (Android) ou o AdSense H5 (web)
   // e só retornar true no evento de recompensa. A confirmação de verdade
   // acontece no servidor (Cloud Functions), nunca aqui.
