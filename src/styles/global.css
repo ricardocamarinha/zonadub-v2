@@ -4465,3 +4465,122 @@ html[data-theme='dark'] .zd-tiles-light .leaflet-tile {
 .sirens-samples-title {
   margin-top: 0;
 }
+
+/* ---------- Adicionar sirene/sample alinhado ao título ---------- */
+.sirens-head {
+  align-items: center;
+  margin-bottom: 12px;
+}
+.sirens-head .page-title,
+.sirens-head .sirens-samples-title {
+  margin: 0;
+  line-height: 1.1;
+}
+.sirens-add-btn,
+.section-head-btn {
+  height: 36px;
+  padding: 0 14px;
+  border-radius: 12px;
+  align-self: center;
+}
+.section-head .page-title {
+  margin-bottom: 8px;
+}
+
+/* ---------- Botões redondos viram quadrados, pontas levemente arredondadas ---------- */
+.round-btn,
+.player-step,
+.player-toggle,
+.library-bar-btn,
+.flyer-lightbox-close,
+.photo-viewer-close,
+.venue-socials a,
+.venue-favorite-btn,
+.custom-siren-remove,
+.map-recenter-btn {
+  border-radius: 12px;
+}
+.round-btn--big {
+  border-radius: 14px;
+}
+
+/* ---------- Biblioteca: salvar à direita (Para você); deck à esquerda e
+   três pontinhos à direita (Salvas) ---------- */
+.library-row--foryou {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+}
+.library-row--foryou .library-row-actions {
+  padding-left: 0;
+}
+.library-row-actions {
+  padding-left: 0;
+  width: 100%;
+}
+.library-row-actions .btn {
+  flex: none;
+}
+.library-row-actions .tune-menu-btn,
+.library-row-actions .tune-remove-btn {
+  margin-left: auto;
+}
+.library-row--foryou .library-row-save {
+  background: none;
+  border: 0;
+}
+
+/* ---------- Tune do feed: barra de posição arrastável ---------- */
+.tune-seek {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 22px;
+  margin: 2px 0;
+  background: transparent;
+  cursor: pointer;
+  --seek-pct: 0%;
+}
+.tune-seek::-webkit-slider-runnable-track {
+  height: 5px;
+  border-radius: 99px;
+  background: linear-gradient(to right, var(--green) var(--seek-pct), var(--surface-2) var(--seek-pct));
+}
+.tune-seek::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 16px;
+  height: 16px;
+  margin-top: -5.5px;
+  border-radius: 5px;
+  background: var(--green);
+  border: 0;
+}
+.tune-seek::-moz-range-track {
+  height: 5px;
+  border-radius: 99px;
+  background: var(--surface-2);
+}
+.tune-seek::-moz-range-progress {
+  height: 5px;
+  border-radius: 99px;
+  background: var(--green);
+}
+.tune-seek::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border-radius: 5px;
+  background: var(--green);
+  border: 0;
+}
+
+/* ---------- Postado por @usuario abaixo do nome ---------- */
+.post-author-by {
+  color: var(--muted);
+  font-size: 0.8rem;
+  margin-top: 1px;
+}
+.post-author-by .link-btn {
+  color: var(--text);
+  font-weight: 700;
+  font-size: 0.8rem;
+  padding: 0;
+}
