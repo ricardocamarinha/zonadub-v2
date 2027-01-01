@@ -394,12 +394,12 @@ function ColetivoDetail({ coletivo }: { coletivo: Coletivo }) {
   }
 
   return (
-    <div className="page">
+    <div className="page page--coletivo">
       <button type="button" className="back-btn" onClick={() => openColetivo(null)}>
         <ChevronLeftIcon size={20} /> Coletivos
       </button>
       <div
-        className={`coletivo-banner${isOwner ? ' is-editable' : ''}`}
+        className={`coletivo-banner${bannerUrl ? '' : ' is-default'}${isOwner ? ' is-editable' : ''}`}
         role={isOwner ? 'button' : 'img'}
         tabIndex={isOwner ? 0 : undefined}
         aria-label={isOwner ? 'Alterar banner do coletivo' : `Banner do ${coletivo.name}`}
@@ -414,11 +414,11 @@ function ColetivoDetail({ coletivo }: { coletivo: Coletivo }) {
               }
             : undefined
         }
-        style={{
-          backgroundImage: bannerUrl
-            ? `url(${lightImageUrl(bannerUrl, 1200)})`
-            : `linear-gradient(140deg, hsl(${coletivo.hue} 60% 34%), hsl(${(coletivo.hue + 80) % 360} 65% 18%))`,
-        }}
+        style={
+          bannerUrl
+            ? { backgroundImage: `url(${lightImageUrl(bannerUrl, 1200)})` }
+            : undefined
+        }
       >
         {isMember && (
           <button
@@ -444,24 +444,40 @@ function ColetivoDetail({ coletivo }: { coletivo: Coletivo }) {
         )}
       </div>
       <header className="coletivo-head">
-        <span className="coletivo-head-avatar photo-edit-wrap">
-          <Avatar
-            name={coletivo.name}
-            hue={coletivo.hue}
-            photoUrl={photoUrl || undefined}
-            size={64}
-            onClick={isOwner ? () => setPhotoSheet('photoUrl') : undefined}
-            label={isOwner ? 'Alterar foto do coletivo' : coletivo.name}
-          />
-          {isOwner && (
-            <PhotoCameraButton
-              small
-              label="Alterar foto do coletivo"
-              onClick={() => setPhotoSheet('photoUrl')}
+        <div className="coletivo-head-top">
+          <span className="coletivo-head-avatar photo-edit-wrap">
+            <Avatar
+              name={coletivo.name}
+              hue={coletivo.hue}
+              photoUrl={photoUrl || undefined}
+              size={72}
+              onClick={isOwner ? () => setPhotoSheet('photoUrl') : undefined}
+              label={isOwner ? 'Alterar foto do coletivo' : coletivo.name}
             />
+            {isOwner && (
+              <PhotoCameraButton
+                small
+                label="Alterar foto do coletivo"
+                onClick={() => setPhotoSheet('photoUrl')}
+              />
+            )}
+          </span>
+          {/* Membro não tem botão "Participando": sair fica nas configurações. */}
+          {!isMember && me && (
+            <button
+              type="button"
+              className={`btn btn--small coletivo-join-btn ${coletivo.requestedByMe ? 'btn--ghost' : 'btn--primary'}`}
+              onClick={() => toggleJoinColetivo(coletivo.id)}
+            >
+              {coletivo.isPrivate
+                ? coletivo.requestedByMe
+                  ? 'Solicitado'
+                  : 'Solicitar entrar'
+                : 'Entrar'}
+            </button>
           )}
-        </span>
-        <div>
+        </div>
+        <div className="coletivo-head-info">
           <div className="coletivo-title-row">
             <h1>
               {coletivo.name}
@@ -471,22 +487,8 @@ function ColetivoDetail({ coletivo }: { coletivo: Coletivo }) {
                 </span>
               )}
             </h1>
-            {/* Membro não tem botão "Participando": sair fica nas configurações. */}
-            {!isMember && me && (
-              <button
-                type="button"
-                className={`btn btn--small coletivo-join-btn ${coletivo.requestedByMe ? 'btn--ghost' : 'btn--primary'}`}
-                onClick={() => toggleJoinColetivo(coletivo.id)}
-              >
-                {coletivo.isPrivate
-                  ? coletivo.requestedByMe
-                    ? 'Solicitado'
-                    : 'Solicitar entrar'
-                  : 'Entrar'}
-              </button>
-            )}
           </div>
-          <p className="muted">{coletivo.description}</p>
+          {coletivo.description && <p className="muted">{coletivo.description}</p>}
           {canSeeContent ? (
             <button
               type="button"
