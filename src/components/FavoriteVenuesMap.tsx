@@ -1,6 +1,7 @@
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { useEffect, useRef } from 'react';
+import { addTileLayerWithFallback } from '../lib/mapTiles';
 import type { Venue } from '../types';
 
 interface FavoriteVenuesMapProps {
@@ -27,7 +28,6 @@ function favoritePinIcon(venue: Venue) {
 export default function FavoriteVenuesMap({ venues, theme, onSelect }: FavoriteVenuesMapProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
-  const tileRef = useRef<L.TileLayer | null>(null);
   const markersRef = useRef<L.Marker[]>([]);
   const onSelectRef = useRef(onSelect);
   onSelectRef.current = onSelect;
@@ -49,7 +49,6 @@ export default function FavoriteVenuesMap({ venues, theme, onSelect }: FavoriteV
       cancelAnimationFrame(raf);
       map.remove();
       mapRef.current = null;
-      tileRef.current = null;
       markersRef.current = [];
     };
   }, []);
@@ -57,35 +56,7 @@ export default function FavoriteVenuesMap({ venues, theme, onSelect }: FavoriteV
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
-    tileRef.current?.remove();
-    const maptilerKey = import.meta.env.VITE_MAPTILER_KEY as string | undefined;
-    const dark = theme === 'dark';
-    const primaryUrl = maptilerKey
-      ? `https://api.maptiler.com/maps/${dark ? 'dataviz-dark' : 'streets-v2'}/{z}/{x}/{y}.png?key=${maptilerKey}`
-      : `https://{s}.basemaps.cartocdn.com/${dark ? 'dark_all' : 'light_all'}/{z}/{x}/{y}{r}.png`;
-    let errors = 0;
-    let fellBack = false;
-    const layer = L.tileLayer(primaryUrl, {
-      maxZoom: 20,
-      subdomains: 'abcd',
-      attribution: maptilerKey
-        ? '© MapTiler © OpenStreetMap contributors'
-        : '© OpenStreetMap contributors © CARTO',
-    });
-    layer.on('tileerror', () => {
-      errors += 1;
-      if (fellBack || errors < 4) return;
-      fellBack = true;
-      layer.remove();
-      const fallback = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-        maxZoom: 19,
-        attribution: '© OpenStreetMap contributors',
-      });
-      fallback.addTo(map);
-      tileRef.current = fallback;
-    });
-    layer.addTo(map);
-    tileRef.current = layer;
+    return addTileLayerWithFallback(map, theme);
   }, [theme]);
 
   useEffect(() => {
