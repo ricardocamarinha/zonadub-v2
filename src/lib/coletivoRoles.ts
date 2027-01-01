@@ -29,12 +29,17 @@ export function canExpelMember(c: Coletivo, actorUid: string | null, targetUid: 
   return isColetivoAdmin(c, actorUid) && !isColetivoAdmin(c, targetUid);
 }
 
-/** Rótulo do cargo ao lado do nome: criador / administrador / cargo personalizado. */
+/**
+ * Função da pessoa no coletivo, mostrada abaixo do nome:
+ * criador / administrador / cargo personalizado / membro.
+ * Quem não é do coletivo não tem função (null).
+ */
 export function coletivoRoleLabel(c: Coletivo, uid: string): string | null {
   if (c.ownerUid === uid) return 'criador';
+  if (!c.memberUids.includes(uid)) return null;
   const custom = c.customRoles?.[uid]?.trim();
   if (isColetivoAdmin(c, uid)) return custom ? `administrador • ${custom}` : 'administrador';
-  return custom || null;
+  return custom || 'membro';
 }
 
 /** Grupo privado: não-membro não vê posts/online/compositor. */

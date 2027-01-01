@@ -42,6 +42,10 @@ describe('coletivoRoles', () => {
     expect(coletivoRoleLabel(base, 'adm')).toBe('administrador • Fundador');
     expect(coletivoRoleLabel(base, 'adm2')).toBe('administrador');
     expect(coletivoRoleLabel(base, 'membro')).toBe('Selector');
+    // Membro comum sem cargo personalizado aparece como "membro";
+    // quem não é do coletivo não tem função.
+    expect(coletivoRoleLabel({ ...base, customRoles: {} }, 'membro')).toBe('membro');
+    expect(coletivoRoleLabel(base, 'fora')).toBeNull();
   });
 
   it('privado esconde conteúdo de não-membro', () => {

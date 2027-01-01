@@ -2,10 +2,11 @@ import L from 'leaflet';
 
 /**
  * Tiles do mapa — padrão grátis e confiável, sem chave:
- * OpenStreetMap → OpenStreetMap (subdomínios) → OpenStreetMap HOT.
- * (CARTO saiu: passou a devolver tile 200 com marca "API KEY REQUIRED",
- * então o fallback por erro nunca disparava.) No tema escuro, o CSS
- * escurece os tiles do OSM com filtro. Se `VITE_MAPTILER_KEY` estiver
+ * tema escuro = Esri World Dark Gray (base + rótulos, o mesmo visual
+ * escuro da 1ª versão, que lá era MapTiler com chave) → OpenStreetMap
+ * invertido por CSS → OpenStreetMap HOT invertido. Tema claro =
+ * OpenStreetMap. (CARTO saiu: devolve tile 200 com marca "API KEY
+ * REQUIRED"; Stadia também pede chave.) Se `VITE_MAPTILER_KEY` estiver
  * definida, o MapTiler entra na frente e os gratuitos viram reserva.
  *
  * Confiabilidade: só troca de provedor após erros seguidos sem nenhum
@@ -19,6 +20,8 @@ import L from 'leaflet';
 interface TileProvider {
   url: string;
   options: L.TileLayerOptions;
+  /** Camada de rótulos por cima da base (Esri Dark Gray Reference). */
+  overlayUrl?: string;
 }
 
 // PNG transparente 1×1 para tile com erro não mostrar ícone quebrado.
@@ -33,6 +36,21 @@ function tileProviders(theme: 'dark' | 'light'): TileProvider[] {
     providers.push({
       url: `https://api.maptiler.com/maps/${dark ? 'dataviz-dark' : 'streets-v2'}/{z}/{x}/{y}.png?key=${maptilerKey}`,
       options: { maxZoom: 20, attribution: '© MapTiler © OpenStreetMap', className: 'zd-tiles-themed' },
+    });
+  }
+  if (dark) {
+    providers.push({
+      // Esri World Dark Gray: mapa escuro de verdade, sem chave.
+      // Ordem do tile é {z}/{y}/{x}; detalhe nativo até o zoom 16.
+      url: 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}',
+      overlayUrl:
+        'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}',
+      options: {
+        maxZoom: 20,
+        maxNativeZoom: 16,
+        attribution: '© Esri © OpenStreetMap',
+        className: 'zd-tiles-themed',
+      },
     });
   }
   providers.push(
@@ -76,6 +94,7 @@ export function addTileLayerWithFallback(
   const providers = tileProviders(theme);
   let disposed = false;
   let layer: L.TileLayer | null = null;
+  let overlay: L.TileLayer | null = null;
   let retryTimer: number | undefined;
 
   const mount = (index: number) => {
@@ -99,7 +118,9 @@ export function addTileLayerWithFallback(
       consecutiveErrors += 1;
       if (consecutiveErrors < 3) return;
       layer?.remove();
+      overlay?.remove();
       layer = null;
+      overlay = null;
       if (index + 1 < providers.length) {
         mount(index + 1);
       } else {
@@ -110,6 +131,15 @@ export function addTileLayerWithFallback(
       }
     });
     layer.addTo(map);
+    if (provider.overlayUrl) {
+      overlay = L.tileLayer(provider.overlayUrl, {
+        maxZoom: 20,
+        maxNativeZoom: 16,
+        errorTileUrl: TRANSPARENT_TILE,
+        className: 'zd-tiles-themed',
+      });
+      overlay.addTo(map);
+    }
   };
 
   mount(0);
@@ -118,6 +148,8 @@ export function addTileLayerWithFallback(
     disposed = true;
     if (retryTimer) window.clearTimeout(retryTimer);
     layer?.remove();
+    overlay?.remove();
     layer = null;
+    overlay = null;
   };
 }
