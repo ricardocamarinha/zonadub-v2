@@ -4,13 +4,13 @@
    (cadeia de imports do App), então a especificidade maior garante que
    estas regras vençam sem editar o global.css. */
 
-/* ---------- Área de criar: 4 botões quadrados, iguais ---------- */
+/* ---------- Área de criar: barra e botões retangulares ---------- */
 /* Fundo sutil único englobando foto de perfil + opções (Home e perfil). */
 section.create-bar {
   align-items: center;
   margin: 12px 16px 16px;
-  padding: 12px;
-  border-radius: 20px;
+  padding: 10px 12px;
+  border-radius: 16px;
   background: color-mix(in srgb, var(--surface) 60%, transparent);
   border: 1px solid color-mix(in srgb, var(--border) 55%, transparent);
 }
@@ -25,13 +25,14 @@ section.create-bar .composer-actions button.create-action {
   flex-direction: row;
   align-items: center;
   justify-content: center;
-  gap: 3px;
+  gap: 4px;
   width: 100%;
   min-width: 0;
-  aspect-ratio: 1 / 1;
-  padding: 6px 1px;
-  border-radius: 16px;
-  font-size: 0.7rem;
+  /* Retangular (mais largo que alto), não quadrado. */
+  height: 44px;
+  padding: 6px 2px;
+  border-radius: 12px;
+  font-size: 0.72rem;
   line-height: 1.1;
   white-space: nowrap;
   -webkit-tap-highlight-color: transparent;
