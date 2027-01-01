@@ -157,6 +157,7 @@ function ColetivoDetail({ coletivo }: { coletivo: Coletivo }) {
     openProfile,
     me,
     showToast,
+    setPublishing,
   } = useApp();
   const [showMembers, setShowMembers] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -283,22 +284,30 @@ function ColetivoDetail({ coletivo }: { coletivo: Coletivo }) {
               </header>
               {isOwner && (
                 <>
-                  <button
-                    type="button"
-                    className="coletivo-menu-item"
-                    onClick={() => {
-                      setColetivoAdmin(
-                        coletivo.id,
-                        memberMenu.uid,
-                        !isColetivoAdmin(coletivo, memberMenu.uid),
-                      );
-                      setMemberMenu(null);
-                    }}
-                  >
-                    {isColetivoAdmin(coletivo, memberMenu.uid)
-                      ? 'Remover cargo de administrador'
-                      : 'Dar cargo de administrador'}
-                  </button>
+                  <div className="coletivo-admin-row">
+                    <span>
+                      <strong>Administrador</strong>
+                      <small>
+                        {isColetivoAdmin(coletivo, memberMenu.uid) ? 'Ativado' : 'Desativado'}
+                      </small>
+                    </span>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={isColetivoAdmin(coletivo, memberMenu.uid)}
+                      aria-label={`Administrador: ${memberMenu.name}`}
+                      className={`switch${isColetivoAdmin(coletivo, memberMenu.uid) ? ' is-on' : ''}`}
+                      onClick={() =>
+                        setColetivoAdmin(
+                          coletivo.id,
+                          memberMenu.uid,
+                          !isColetivoAdmin(coletivo, memberMenu.uid),
+                        )
+                      }
+                    >
+                      <span />
+                    </button>
+                  </div>
                   <form
                     className="coletivo-role-form"
                     onSubmit={(e) => {
@@ -307,9 +316,10 @@ function ColetivoDetail({ coletivo }: { coletivo: Coletivo }) {
                       setMemberMenu(null);
                     }}
                   >
-                    <label>
+                    <label className="coletivo-role-label">
                       Cargo personalizado
                       <input
+                        className="coletivo-role-input"
                         value={roleDraft}
                         onChange={(e) => setRoleDraft(e.target.value)}
                         placeholder="Ex.: Selector"
@@ -730,9 +740,16 @@ function ColetivoDetail({ coletivo }: { coletivo: Coletivo }) {
           round={photoSheet === 'photoUrl'}
           onClose={() => setPhotoSheet(null)}
           onSaveFile={async (file) => {
-            const url = await uploadOrDataUrl(me?.uid, 'profile', file, true);
-            await saveColetivoImage(photoSheet, url);
-            showToast(photoSheet === 'photoUrl' ? 'Foto atualizada!' : 'Banner atualizado!');
+            setPublishing({ label: 'Enviando foto', percent: 0 });
+            try {
+              const url = await uploadOrDataUrl(me?.uid, 'profile', file, true, (percent) =>
+                setPublishing({ label: 'Enviando foto', percent }),
+              );
+              await saveColetivoImage(photoSheet, url);
+              showToast(photoSheet === 'photoUrl' ? 'Foto atualizada!' : 'Banner atualizado!');
+            } finally {
+              setPublishing(null);
+            }
           }}
           onRemove={async () => {
             await saveColetivoImage(photoSheet, '');
