@@ -59,14 +59,12 @@ function LazySheet({ open, component: Component }: { open: boolean; component: C
 function SessionGate({ unavailable, progress = 0 }: { unavailable: boolean; progress?: number }) {
   // Uma curiosidade do blog a cada abertura: o tempo de carregar é o
   // tempo de ler rapidinho. Sorteada uma vez por montagem da tela.
-  const [curiosity] = useState(
-    () => CURIOSITIES[Math.floor(Math.random() * CURIOSITIES.length)],
-  );
+  const [curiosity] = useState(() => CURIOSITIES[Math.floor(Math.random() * CURIOSITIES.length)]);
   return (
     <div className="app-shell">
       <main className="app-main">
         <div
-          className="page auth-page"
+          className="page auth-page loading-page"
           role="status"
           aria-label={unavailable ? 'Indisponível' : 'Carregando'}
         >
@@ -120,7 +118,6 @@ function Skeleton() {
     </div>
   );
 }
-
 
 /**
  * Portão de abertura: segura a tela de carregamento até a barrinha
@@ -235,35 +232,32 @@ export function App() {
         </div>
       )}
       <main className="app-main">
-        <div
-          key={profileUid ? `profile-${profileUid}` : tab}
-          className="page-transition"
-        >
-        {loading ? (
-          <Skeleton />
-        ) : profileUid ? (
-          <Suspense fallback={<Skeleton />}>
-            <ProfilePage viewingUid={profileUid} />
-          </Suspense>
-        ) : tab === 'home' ? (
-          <HomePage />
-        ) : tab === 'map' ? (
-          <Suspense fallback={<Skeleton />}>
-            <MapPage />
-          </Suspense>
-        ) : tab === 'coletivos' ? (
-          <Suspense fallback={<Skeleton />}>
-            <ColetivosPage />
-          </Suspense>
-        ) : tab === 'mixer' ? (
-          <Suspense fallback={<Skeleton />}>
-            <MixerPage />
-          </Suspense>
-        ) : (
-          <Suspense fallback={<Skeleton />}>
-            <ProfilePage />
-          </Suspense>
-        )}
+        <div key={profileUid ? `profile-${profileUid}` : tab} className="page-transition">
+          {loading ? (
+            <Skeleton />
+          ) : profileUid ? (
+            <Suspense fallback={<Skeleton />}>
+              <ProfilePage viewingUid={profileUid} />
+            </Suspense>
+          ) : tab === 'home' ? (
+            <HomePage />
+          ) : tab === 'map' ? (
+            <Suspense fallback={<Skeleton />}>
+              <MapPage />
+            </Suspense>
+          ) : tab === 'coletivos' ? (
+            <Suspense fallback={<Skeleton />}>
+              <ColetivosPage />
+            </Suspense>
+          ) : tab === 'mixer' ? (
+            <Suspense fallback={<Skeleton />}>
+              <MixerPage />
+            </Suspense>
+          ) : (
+            <Suspense fallback={<Skeleton />}>
+              <ProfilePage />
+            </Suspense>
+          )}
         </div>
       </main>
       <BottomNav />
