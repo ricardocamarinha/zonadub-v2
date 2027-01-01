@@ -130,8 +130,7 @@ nav.bottom-nav .bottom-nav-item:focus-visible {
   border-radius: 6px;
 }
 .page--home .flyer-zone-empty-add {
-  /* À direita, centralizado na vertical (margin-top = metade da altura,
-     para o pulso em scale não brigar com translateY). */
+  /* À direita, centralizado na vertical (margin-top = metade da altura). */
   position: absolute;
   right: 10px;
   top: 50%;
@@ -144,23 +143,11 @@ nav.bottom-nav .bottom-nav-item:focus-visible {
   /* Bordas arredondadas ao redor do "+". */
   border: 2px solid color-mix(in srgb, var(--text) 55%, transparent);
   border-radius: 12px;
-  background: color-mix(in srgb, var(--surface) 35%, transparent);
+  background: none;
   color: inherit;
   cursor: pointer;
   line-height: 0;
   -webkit-tap-highlight-color: transparent;
-  /* Pulsando de leve para chamar o toque. */
-  animation: flyer-empty-add-pulse 1.8s ease-in-out infinite;
-  transform-origin: center;
-}
-@keyframes flyer-empty-add-pulse {
-  0%,
-  100% {
-    transform: scale(1);
-  }
-  50% {
-    transform: scale(1.14);
-  }
 }
 .page--home .flyer-zone-empty-add:focus:not(:focus-visible) {
   outline: none;
@@ -179,8 +166,7 @@ nav.bottom-nav .bottom-nav-item:focus-visible {
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .page--home .flyer-zone-empty,
-  .page--home .flyer-zone-empty-add {
+  .page--home .flyer-zone-empty {
     animation: none;
   }
 }
