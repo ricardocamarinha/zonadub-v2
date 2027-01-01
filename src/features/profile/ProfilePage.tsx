@@ -26,6 +26,7 @@ import {
   XIcon,
 } from '../../components/icons';
 import { CreateBar } from '../../components/CreateBar';
+import { PinnedMusicPicker } from '../../components/PinnedMusicPicker';
 import { PhotoCameraButton, PhotoEditorSheet } from '../../components/PhotoEditor';
 import { PostCard } from '../../components/PostCard';
 import { VinylDisc } from '../../components/VinylDisc';
@@ -34,6 +35,8 @@ import { isFirebaseConfigured } from '../../services/firebase/env';
 import { formatCount } from '../../lib/format';
 import { readAsDataUrl, uploadOrDataUrl } from '../../lib/upload';
 import { lightAudioUrl, lightImageUrl } from '../../lib/media';
+import { clampSegmentStart, inSegment, segmentEnd } from '../../lib/pinnedSegment';
+import type { Tune } from '../../types';
 import type { UserProfile } from '../../types';
 import '../../styles/area-profile.css';
 
@@ -386,8 +389,6 @@ export function ProfilePage({ viewingUid }: { viewingUid?: string }) {
     hiddenFrom,
     toggleBlock,
     toggleHiddenFrom,
-    locationSharing,
-    setLocationSharing,
     openProfile,
     openColetivo,
     openChatWith,
@@ -409,6 +410,7 @@ export function ProfilePage({ viewingUid }: { viewingUid?: string }) {
   // data URL nunca vai pro updateMe (que persiste no Firestore).
   const [mediaPreview, setMediaPreview] = useState<{ photoUrl?: string; bannerUrl?: string }>({});
   const [pinnedPlaying, setPinnedPlaying] = useState(false);
+  const [pickerTune, setPickerTune] = useState<Tune | null>(null);
   const pinnedAudioRef = useRef<HTMLAudioElement | null>(null);
   const pinnedSynthRef = useRef<SynthTunePlayer | null>(null);
 
@@ -429,7 +431,19 @@ export function ProfilePage({ viewingUid }: { viewingUid?: string }) {
     [],
   );
 
+  // Saiu da aba Perfil (desmontou): a música fixada para junto.
+  useEffect(
+    () => () => {
+      pinnedAudioRef.current?.pause();
+      pinnedSynthRef.current?.pause();
+    },
+    [],
+  );
+
   // Trocou de perfil ou de música fixada: para o que estava tocando.
+  const pinnedStartRef = useRef(0);
+  pinnedStartRef.current =
+    (viewingUid ? users[viewingUid] : me)?.pinnedMusic?.startSec ?? 0;
   const pinnedKey = `${viewingUid ?? me?.uid ?? ''}:${
     (viewingUid ? users[viewingUid] : me)?.pinnedMusic?.tuneId ??
     (viewingUid ? users[viewingUid] : me)?.pinnedMusic?.audioUrl ??
@@ -446,7 +460,18 @@ export function ProfilePage({ viewingUid }: { viewingUid?: string }) {
   useEffect(() => {
     if (!pinnedPlaying) return;
     const id = window.setInterval(() => {
-      if (pinnedSynthRef.current && !pinnedSynthRef.current.playing) setPinnedPlaying(false);
+      const synth = pinnedSynthRef.current;
+      if (!synth) return;
+      if (!synth.playing) {
+        setPinnedPlaying(false);
+        return;
+      }
+      const startSec = pinnedStartRef.current;
+      if (synth.positionSec >= segmentEnd(startSec, synth.durationSec)) {
+        synth.pause();
+        synth.seek(startSec);
+        setPinnedPlaying(false);
+      }
     }, 500);
     return () => window.clearInterval(id);
   }, [pinnedPlaying]);
@@ -552,6 +577,7 @@ export function ProfilePage({ viewingUid }: { viewingUid?: string }) {
       return;
     }
     claimAudioFocus('pinned');
+    const startSec = pinned.startSec ?? 0;
     if (pinned.audioUrl) {
       if (!pinnedAudioRef.current) {
         const audio = new Audio();
@@ -560,19 +586,37 @@ export function ProfilePage({ viewingUid }: { viewingUid?: string }) {
         audio.onerror = () => {
           if (pinned.audioUrl && audio.src !== pinned.audioUrl) {
             audio.src = pinned.audioUrl;
+            audio.currentTime = startSec;
             void audio.play().catch(() => setPinnedPlaying(false));
           }
         };
         audio.onended = () => setPinnedPlaying(false);
+        // Trecho de 30s: chegou no fim, para e volta pro início do trecho.
+        audio.ontimeupdate = () => {
+          const dur = Number.isFinite(audio.duration) ? audio.duration : startSec + 30;
+          if (audio.currentTime >= segmentEnd(startSec, dur)) {
+            audio.pause();
+            audio.currentTime = startSec;
+            setPinnedPlaying(false);
+          }
+        };
         pinnedAudioRef.current = audio;
       }
-      void pinnedAudioRef.current.play();
+      const audio = pinnedAudioRef.current;
+      const dur = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : 0;
+      // Fora do trecho (primeiro play ou trecho já acabou): começa do início dele.
+      if (!dur || !inSegment(audio.currentTime, startSec, dur)) {
+        audio.currentTime = clampSegmentStart(startSec, dur || startSec + 30);
+      }
+      void audio.play().catch(() => setPinnedPlaying(false));
       setPinnedPlaying(true);
     } else if (pinnedTune) {
       if (!pinnedSynthRef.current) {
         pinnedSynthRef.current = new SynthTunePlayer(pinnedTune.seed, pinnedTune.durationSec);
       }
-      pinnedSynthRef.current.play();
+      const synth = pinnedSynthRef.current;
+      if (!inSegment(synth.positionSec, startSec, synth.durationSec)) synth.seek(startSec);
+      synth.play();
       setPinnedPlaying(true);
     }
   };
@@ -709,19 +753,7 @@ export function ProfilePage({ viewingUid }: { viewingUid?: string }) {
                       type="button"
                       className={`favorite-tune${selected ? ' is-selected' : ''}`}
                       aria-pressed={selected}
-                      onClick={() => {
-                        updateMe({
-                          pinnedMusic: {
-                            title: tune.title,
-                            artist: tune.artist,
-                            coverUrl: tune.coverUrl,
-                            coverHue: tune.coverHue,
-                            tuneId: tune.id,
-                            audioUrl: tune.audioUrl,
-                          },
-                        });
-                        showToast('Música fixada atualizada!');
-                      }}
+                      onClick={() => setPickerTune(tune)}
                     >
                       <VinylDisc coverUrl={tune.coverUrl} hue={tune.coverHue} size={40} />
                       <span className="list-row-main">
@@ -733,6 +765,33 @@ export function ProfilePage({ viewingUid }: { viewingUid?: string }) {
                   );
                 })}
               </div>
+            )}
+            {pickerTune && (
+              <PinnedMusicPicker
+                key={pickerTune.id}
+                tune={pickerTune}
+                initialStartSec={
+                  user.pinnedMusic?.tuneId === pickerTune.id
+                    ? (user.pinnedMusic.startSec ?? 0)
+                    : 0
+                }
+                onCancel={() => setPickerTune(null)}
+                onConfirm={(startSec) => {
+                  updateMe({
+                    pinnedMusic: {
+                      title: pickerTune.title,
+                      artist: pickerTune.artist,
+                      coverUrl: pickerTune.coverUrl,
+                      coverHue: pickerTune.coverHue,
+                      tuneId: pickerTune.id,
+                      audioUrl: pickerTune.audioUrl,
+                      startSec,
+                    },
+                  });
+                  setPickerTune(null);
+                  showToast('Música fixada atualizada!');
+                }}
+              />
             )}
             {user.pinnedMusic?.title && (
               <button
@@ -774,23 +833,6 @@ export function ProfilePage({ viewingUid }: { viewingUid?: string }) {
             aria-label="Perfil privado"
             className={`switch${user.isPrivate ? ' is-on' : ''}`}
             onClick={() => updateMe({ isPrivate: !user.isPrivate })}
-          >
-            <span />
-          </button>
-        </div>
-
-        <div className="switch-row">
-          <span>
-            <strong>Compartilhar localização no mapa</strong>
-            <small>Quem te segue pode te ver no mapa</small>
-          </span>
-          <button
-            type="button"
-            role="switch"
-            aria-checked={locationSharing}
-            aria-label="Compartilhar localização no mapa"
-            className={`switch${locationSharing ? ' is-on' : ''}`}
-            onClick={() => setLocationSharing(!locationSharing)}
           >
             <span />
           </button>
@@ -1009,10 +1051,7 @@ export function ProfilePage({ viewingUid }: { viewingUid?: string }) {
                 size={30}
                 spinning={pinnedPlaying}
               />
-              <span className="music-pill-text">
-                {user.pinnedMusic.title}
-                {user.pinnedMusic.artist ? ` • ${user.pinnedMusic.artist}` : ''}
-              </span>
+              <span className="music-pill-text">{user.pinnedMusic.title}</span>
               {pinnedPlaying ? <PauseIcon size={13} /> : <PlayIcon size={13} />}
             </button>
           ) : (
@@ -1022,10 +1061,7 @@ export function ProfilePage({ viewingUid }: { viewingUid?: string }) {
                 hue={user.pinnedMusic.coverHue ?? user.bannerHue}
                 size={30}
               />
-              <span className="music-pill-text">
-                {user.pinnedMusic.title}
-                {user.pinnedMusic.artist ? ` • ${user.pinnedMusic.artist}` : ''}
-              </span>
+              <span className="music-pill-text">{user.pinnedMusic.title}</span>
             </span>
           ))}
         <p className="profile-bio">{user.bio}</p>
