@@ -286,7 +286,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
       if (!CONFIGURED) return;
       void import('../services/firebase/backend')
         .then(fn)
-        .catch(() => showToast('Não deu para salvar agora. Confira sua internet.'));
+        .catch((err: unknown) => {
+          const code = (err as { code?: string })?.code ?? '';
+          showToast(
+            code.includes('permission-denied')
+              ? 'O servidor recusou essa ação (permissão). Avisa o ZonaDub.'
+              : code.includes('unavailable') || code.includes('network')
+                ? 'Sem conexão: a ação fica na fila e sincroniza quando a internet voltar.'
+                : 'Não deu para salvar agora. Confira sua internet.',
+          );
+        });
     },
     [showToast],
   );
