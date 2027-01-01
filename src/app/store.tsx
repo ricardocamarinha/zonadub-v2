@@ -194,9 +194,20 @@ interface AppStore {
   importedTunes: Tune[];
   addImportedTune: (tune: Tune) => void;
   /** Sirenes importadas do celular, persistidas por usuário no modo real. */
-  customSirens: { id: string; name: string; audioUrl: string }[];
-  addCustomSiren: (siren: { id: string; name: string; audioUrl: string }) => void;
+  customSirens: { id: string; name: string; audioUrl: string; kind?: 'siren' | 'sample' }[];
+  addCustomSiren: (siren: {
+    id: string;
+    name: string;
+    audioUrl: string;
+    kind?: 'siren' | 'sample';
+  }) => void;
   removeCustomSiren: (id: string) => void;
+  /**
+   * Importa sirene/sample em segundo plano (store, não a tela do Mixer):
+   * trocar de aba não cancela e a barrinha abaixo do header mostra o
+   * progresso, igual publicar.
+   */
+  importCustomSound: (file: File, name: string, kind: 'siren' | 'sample') => void;
   savedTunes: Tune[];
   likedTunes: Tune[];
   /** "Para você": toda tune postada entra na lista de recomendação. */
@@ -300,7 +311,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [savedPlaylistIds, setSavedPlaylistIds] = useState<Set<string>>(new Set());
   const [playlistTune, setPlaylistTune] = useState<Tune | null>(null);
   const [customSirens, setCustomSirens] = useState<
-    { id: string; name: string; audioUrl: string }[]
+    { id: string; name: string; audioUrl: string; kind?: 'siren' | 'sample' }[]
   >([]);
 
   const me = meUid ? (users[meUid] ?? null) : null;
@@ -1273,6 +1284,40 @@ export function AppProvider({ children }: { children: ReactNode }) {
       removeCustomSiren: (id) => {
         setCustomSirens((prev) => prev.filter((x) => x.id !== id));
         if (meUid) backend((m) => m.deleteCustomSiren(meUid, id));
+      },
+      importCustomSound: (file, name, kind) => {
+        const label = kind === 'sample' ? 'sample' : 'sirene';
+        void (async () => {
+          setPublishing({ label: `Enviando ${label}`, percent: 0 });
+          try {
+            const [{ decodeSirenFile }, { uploadOrDataUrl }] = await Promise.all([
+              import('../lib/mixerAudio'),
+              import('../lib/upload'),
+            ]);
+            try {
+              await decodeSirenFile(file);
+            } catch {
+              showToast('Não consegui ler esse áudio. Tenta outro arquivo.');
+              return;
+            }
+            const audioUrl = await uploadOrDataUrl(meUid, 'tunes', file, false, (percent, stage) =>
+              setPublishing({
+                label: stage === 'compress' ? 'Comprimindo pra ficar leve' : `Enviando ${label}`,
+                percent,
+              }),
+            );
+            const siren = { id: nextId(kind), name, audioUrl, kind };
+            setCustomSirens((prev) => [siren, ...prev.filter((x) => x.id !== siren.id)]);
+            if (meUid) backend((m) => m.saveCustomSiren(meUid, siren));
+            showToast(`${kind === 'sample' ? 'Sample' : 'Sirene'} “${name}” adicionado!`);
+          } catch (error) {
+            showToast(
+              error instanceof Error ? error.message : `Não consegui enviar o ${label}.`,
+            );
+          } finally {
+            setPublishing(null);
+          }
+        })();
       },
       savedTunes: posts.filter((p) => p.tune && p.savedByMe).map((p) => p.tune!),
       likedTunes: posts.filter((p) => p.tune && p.likedByMe).map((p) => p.tune!),
