@@ -4572,13 +4572,13 @@ html[data-theme='dark'] .zd-tiles-light .leaflet-tile {
   border: 0;
 }
 
-/* ---------- Postado por @usuario abaixo do nome ---------- */
-.post-author-by {
+/* ---------- Postado por @usuario abaixo do nome da música (só tune) ---------- */
+.tune-posted-by {
   color: var(--muted);
   font-size: 0.8rem;
   margin-top: 1px;
 }
-.post-author-by .link-btn {
+.tune-posted-by .link-btn {
   color: var(--text);
   font-weight: 700;
   font-size: 0.8rem;
