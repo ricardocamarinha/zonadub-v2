@@ -1,4 +1,4 @@
-import { memo, useEffect, useId, useRef, useState } from 'react';
+import { memo, useEffect, useId, useRef, useState, type CSSProperties } from 'react';
 import { useApp } from '../app/store';
 import { SynthTunePlayer, claimAudioFocus, registerAudioFocus } from '../lib/audio';
 import { formatCount, formatTime } from '../lib/format';
@@ -92,7 +92,24 @@ export function TuneMiniPlayer({ tune }: { tune: Tune }) {
     setPlaying(!playing);
   };
 
-  const progress = Math.min(100, (position / tune.durationSec) * 100);
+  const seek = (sec: number) => {
+    const target = Math.max(0, Math.min(tune.durationSec, sec));
+    setPosition(target);
+    if (tune.audioUrl) {
+      if (!audioRef.current) {
+        const audio = new Audio();
+        audio.preload = 'metadata';
+        audio.src = lightAudioUrl(tune.audioUrl) ?? tune.audioUrl;
+        audio.onended = () => setPlaying(false);
+        audioRef.current = audio;
+      }
+      // Antes dos metadados o navegador guarda o ponto e aplica ao carregar.
+      try { audioRef.current.currentTime = target; } catch { /* metadados ainda não chegaram */ }
+    } else {
+      if (!playerRef.current) playerRef.current = new SynthTunePlayer(tune.seed, tune.durationSec);
+      playerRef.current.seek(target);
+    }
+  };
   return (
     <div className="tune-player">
       <div
@@ -115,9 +132,17 @@ export function TuneMiniPlayer({ tune }: { tune: Tune }) {
       <div className="tune-info">
         <strong>{tune.title}</strong>
         <span>{tune.artist}</span>
-        <div className="tune-progress" aria-hidden="true">
-          <span style={{ width: `${progress}%` }} />
-        </div>
+        <input
+          type="range"
+          className="tune-seek"
+          min={0}
+          max={tune.durationSec || 1}
+          step={0.1}
+          value={Math.min(position, tune.durationSec || 1)}
+          onChange={(e) => seek(Number(e.target.value))}
+          aria-label={`Posição de ${tune.title}`}
+          style={{ '--seek-pct': `${Math.min(100, (position / (tune.durationSec || 1)) * 100)}%` } as CSSProperties}
+        />
         <span className="tune-time">
           {formatTime(position)} / {formatTime(tune.durationSec)}
         </span>
@@ -262,6 +287,14 @@ export const PostCard = memo(function PostCard({
               />
             )}
           </span>
+          {author.uid !== me?.uid && (
+            <small className="post-author-by">
+              Postado por{' '}
+              <button type="button" className="link-btn" onClick={() => openProfile(author.uid)}>
+                @{author.username}
+              </button>
+            </small>
+          )}
           {showColetivoRole && coletivo && (
             <small className="post-author-role">
               {coletivoRoleLabel(coletivo, author.uid) ?? 'membro'}
