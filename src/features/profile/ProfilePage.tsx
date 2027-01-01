@@ -307,7 +307,8 @@ function StatsView({ user, onBack }: { user: UserProfile; onBack: () => void }) 
  * pendente — com Seguir direto no card.
  */
 function SuggestedPeople({ inPage = false }: { inPage?: boolean }) {
-  const { me, users, following, followRequested, blocked, toggleFollow, openProfile, onlineUids } = useApp();
+  const { me, users, following, followRequested, blocked, toggleFollow, openProfile, onlineUids } =
+    useApp();
   const [dismissed, setDismissed] = useState<Set<string>>(new Set());
   if (!me) return null;
   const suggested = Object.values(users)
@@ -442,8 +443,7 @@ export function ProfilePage({ viewingUid }: { viewingUid?: string }) {
 
   // Trocou de perfil ou de música fixada: para o que estava tocando.
   const pinnedStartRef = useRef(0);
-  pinnedStartRef.current =
-    (viewingUid ? users[viewingUid] : me)?.pinnedMusic?.startSec ?? 0;
+  pinnedStartRef.current = (viewingUid ? users[viewingUid] : me)?.pinnedMusic?.startSec ?? 0;
   const pinnedKey = `${viewingUid ?? me?.uid ?? ''}:${
     (viewingUid ? users[viewingUid] : me)?.pinnedMusic?.tuneId ??
     (viewingUid ? users[viewingUid] : me)?.pinnedMusic?.audioUrl ??
@@ -740,8 +740,8 @@ export function ProfilePage({ viewingUid }: { viewingUid?: string }) {
             <span className="edit-media-label">Para você</span>
             {paraVoceTunes.length === 0 ? (
               <p className="muted">
-                Nenhuma tune postada ainda. Quando alguém postar uma tune, ela aparece aqui pra
-                você fixar no perfil.
+                Nenhuma tune postada ainda. Quando alguém postar uma tune, ela aparece aqui pra você
+                fixar no perfil.
               </p>
             ) : (
               <div className="favorite-tunes">
@@ -771,9 +771,7 @@ export function ProfilePage({ viewingUid }: { viewingUid?: string }) {
                 key={pickerTune.id}
                 tune={pickerTune}
                 initialStartSec={
-                  user.pinnedMusic?.tuneId === pickerTune.id
-                    ? (user.pinnedMusic.startSec ?? 0)
-                    : 0
+                  user.pinnedMusic?.tuneId === pickerTune.id ? (user.pinnedMusic.startSec ?? 0) : 0
                 }
                 onCancel={() => setPickerTune(null)}
                 onConfirm={(startSec) => {
@@ -910,7 +908,13 @@ export function ProfilePage({ viewingUid }: { viewingUid?: string }) {
         <h1 className="page-title">{view === 'followers' ? 'Seguidores' : 'Seguindo'}</h1>
         {list.map((u) => (
           <button key={u.uid} type="button" className="list-row" onClick={() => openProfile(u.uid)}>
-            <Avatar name={u.name} hue={u.bannerHue} photoUrl={u.photoUrl || undefined} size={42} online={onlineUids.has(u.uid)} />
+            <Avatar
+              name={u.name}
+              hue={u.bannerHue}
+              photoUrl={u.photoUrl || undefined}
+              size={42}
+              online={onlineUids.has(u.uid)}
+            />
             <span className="list-row-main">
               <strong>{u.name}</strong>
               <small>@{u.username}</small>
@@ -1163,7 +1167,7 @@ export function ProfilePage({ viewingUid }: { viewingUid?: string }) {
                 type="button"
                 role="tab"
                 aria-selected={postTab === 'saved'}
-              aria-label="Salvos"
+                aria-label="Salvos"
                 className={postTab === 'saved' ? 'is-active' : ''}
                 onClick={() => setPostTab('saved')}
               >
@@ -1172,7 +1176,7 @@ export function ProfilePage({ viewingUid }: { viewingUid?: string }) {
             )}
           </div>
           {/* Área de criar: só no próprio perfil e só na aba Posts, abaixo das abas e antes dos posts. */}
-          {isMe && postTab === 'posts' && <CreateBar />}
+          {isMe && postTab === 'posts' && <CreateBar dividerAbove />}
           {tabPosts.map((post) => (
             <PostCard key={post.id} post={post} />
           ))}
