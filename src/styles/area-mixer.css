@@ -5,7 +5,8 @@
 /* ---------- Decks: exatamente o mesmo tamanho ---------- */
 .page--mixer .decks {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  /* minmax(0,…) impede título/slider de alargar um deck e encolher o outro. */
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 10px;
   align-items: stretch;
 }
@@ -13,8 +14,9 @@
   height: 100%;
   min-width: 0;
   display: grid;
-  /* Linhas fixas: título longo ou deck vazio nunca muda a altura. */
-  grid-template-rows: 40px auto auto auto auto auto auto;
+  /* Linhas fixas em TODAS as faixas: Deck A e B exatamente da mesma
+     altura, com ou sem tune, título longo ou curto. */
+  grid-template-rows: 40px auto 60px 32px 18px 36px 36px;
   align-content: start;
   justify-items: center;
   gap: 9px;
@@ -37,7 +39,7 @@
 }
 .page--mixer .deck-disc {
   /* Mesmo diâmetro nos dois decks, independente do conteúdo. */
-  width: min(28vw, 124px);
+  width: min(28vw, 124px, 100%);
   aspect-ratio: 1;
   flex: none;
 }
@@ -118,4 +120,16 @@
 .page--mixer .xy-pad {
   touch-action: none;
   -webkit-touch-callout: none;
+}
+
+.page--mixer .deck-transport {
+  height: 60px;
+  align-items: center;
+}
+.page--mixer .deck .slider-row {
+  height: 36px;
+  min-width: 0;
+}
+.page--mixer .deck .slider-row input[type='range'] {
+  min-width: 0;
 }

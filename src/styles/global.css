@@ -3842,3 +3842,58 @@ button:active {
   place-items: center;
   padding: 11px 6px 9px;
 }
+
+/* ---------- Upload: barrinha de progresso embaixo ---------- */
+.upload-progress {
+  display: grid;
+  gap: 6px;
+}
+.upload-progress-label {
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--muted);
+}
+.upload-progress-track {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  overflow: hidden;
+}
+.upload-progress-fill {
+  height: 100%;
+  width: 100%;
+  border-radius: inherit;
+  transform-origin: left;
+  background: linear-gradient(90deg, var(--green), var(--yellow) 50%, var(--red));
+  transition: transform 0.15s linear;
+}
+
+/* ---------- Excluir publicação nos "..." ---------- */
+.post-options-menu > button.post-options-delete {
+  color: var(--red);
+}
+
+/* ---------- Música fixada: quadrada, bordas levemente arredondadas ---------- */
+.music-pill {
+  border-radius: 12px;
+  padding: 5px 12px 5px 6px;
+}
+
+/* ---------- Banner default do perfil: degradê reggae animado leve,
+   o mesmo da mensagem "Aguardando flyers" ---------- */
+.profile-banner.is-default {
+  background: linear-gradient(
+    100deg,
+    color-mix(in srgb, var(--green) 30%, var(--surface)),
+    color-mix(in srgb, var(--yellow) 30%, var(--surface)) 35%,
+    color-mix(in srgb, var(--red) 28%, var(--surface)) 65%,
+    color-mix(in srgb, var(--green) 30%, var(--surface))
+  );
+  background-size: 220% 220%;
+  animation: loading-curiosity-drift 14s ease-in-out infinite alternate;
+}
+@media (prefers-reduced-motion: reduce) {
+  .profile-banner.is-default {
+    animation: none;
+  }
+}
