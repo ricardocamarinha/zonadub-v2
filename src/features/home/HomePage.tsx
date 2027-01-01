@@ -25,7 +25,12 @@ function FlyerCard({ flyer, onExpand }: { flyer: Flyer; onExpand: (flyer: Flyer)
       style={flyer.imageUrl ? undefined : { background: flyerBackground(flyer) }}
     >
       {flyer.imageUrl ? (
-        <img className="flyer-photo" src={lightImageUrl(flyer.imageUrl, 900)} alt="" loading="lazy" />
+        <img
+          className="flyer-photo"
+          src={lightImageUrl(flyer.imageUrl, 900)}
+          alt=""
+          loading="lazy"
+        />
       ) : (
         <div className="flyer-art" aria-hidden="true">
           <img src="/assets/logo-zonadub.webp" alt="" loading="lazy" />
@@ -179,9 +184,10 @@ export function HomePage() {
         )}
       </section>
 
-      {/* Área de criar nos dois lugares: aqui abaixo dos flyers, antes do
-          feed, e no próprio perfil (aba Posts). Uma risca só: a do 1º post. */}
-      <CreateBar />
+      {/* Área de criar nos dois lugares: aqui abaixo dos flyers e da
+          risquinha divisória, antes do feed, e no próprio perfil (aba
+          Posts), também abaixo da divisória. */}
+      <CreateBar dividerAbove />
       <section aria-label="Feed da cena">
         {feed.map((post) => (
           <PostCard key={post.id} post={post} />
