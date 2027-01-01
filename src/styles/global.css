@@ -4228,3 +4228,68 @@ html[data-theme='dark'] .zd-tiles-light .leaflet-tile {
 .loading-page .auth-logo {
   margin: 0 auto;
 }
+
+/* ---------- Coletivo estilo X: banner, foto sobreposta, textos abaixo ----------
+   A página do coletivo não tem respiro lateral (igual Home/perfil): banner
+   e risquinho acima do criar encostam de ponta a ponta na tela; o respiro
+   de 16px fica só no conteúdo interno (voltar, cabeçalho). */
+.page--coletivo {
+  padding-left: 0;
+  padding-right: 0;
+}
+.page--coletivo .back-btn {
+  margin-left: 16px;
+}
+.page--coletivo .coletivo-banner {
+  width: 100%;
+  margin: 4px 0 0;
+}
+.page--coletivo .create-divider {
+  width: 100%;
+  margin: 0;
+}
+.coletivo-head {
+  display: grid;
+  gap: 8px;
+  padding: 0 16px;
+  margin-bottom: 18px;
+}
+.coletivo-head-top {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+}
+.coletivo-head-avatar {
+  margin-top: -36px;
+}
+.coletivo-head-info {
+  display: grid;
+  gap: 3px;
+  justify-items: start;
+}
+/* "membros" na mesma fonte/grossura de "Flyers da Semana". */
+.members-link {
+  font-family: 'Archivo Black', 'Arial Black', Impact, system-ui, sans-serif;
+  font-weight: 400;
+  font-size: 0.82rem;
+  letter-spacing: 0.01em;
+}
+/* Banner default único: perfil e coletivo usam o mesmo degradê reggae
+   animado leve da mensagem "Aguardando flyers". */
+.coletivo-banner.is-default {
+  background: linear-gradient(
+    100deg,
+    color-mix(in srgb, var(--green) 30%, var(--surface)),
+    color-mix(in srgb, var(--yellow) 30%, var(--surface)) 35%,
+    color-mix(in srgb, var(--red) 28%, var(--surface)) 65%,
+    color-mix(in srgb, var(--green) 30%, var(--surface))
+  );
+  background-size: 220% 220%;
+  animation: loading-curiosity-drift 14s ease-in-out infinite alternate;
+}
+@media (prefers-reduced-motion: reduce) {
+  .coletivo-banner.is-default {
+    animation: none;
+  }
+}
