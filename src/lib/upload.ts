@@ -3,6 +3,9 @@ import { compressImage } from './image';
 
 export type UploadFolder = 'photos' | 'videos' | 'tunes' | 'flyers' | 'profile';
 
+/** Progresso real do envio, 0–100. */
+export type UploadProgress = (percent: number) => void;
+
 const cloudName = import.meta.env.VITE_CLOUDINARY_CLOUD_NAME?.trim();
 const uploadPreset = import.meta.env.VITE_CLOUDINARY_UPLOAD_PRESET?.trim();
 
@@ -10,6 +13,28 @@ const uploadPreset = import.meta.env.VITE_CLOUDINARY_UPLOAD_PRESET?.trim();
 export const isCloudinaryConfigured = Boolean(
   isFirebaseConfigured && cloudName && uploadPreset,
 );
+
+/**
+ * Limites claros por tipo: música/foto/vídeo gigantes pesam o site, a
+ * cota gratuita e o celular de quem ouve. Acima do limite, o envio nem
+ * começa e a mensagem diz o tamanho máximo.
+ */
+export const UPLOAD_LIMITS_MB = { image: 10, audio: 20, video: 50 } as const;
+
+export function uploadLimitError(file: File): string | null {
+  const kind = file.type.startsWith('image/')
+    ? 'image'
+    : file.type.startsWith('audio/')
+      ? 'audio'
+      : file.type.startsWith('video/')
+        ? 'video'
+        : null;
+  if (!kind) return null;
+  const limitMb = UPLOAD_LIMITS_MB[kind];
+  if (file.size <= limitMb * 1024 * 1024) return null;
+  const label = kind === 'image' ? 'Foto' : kind === 'audio' ? 'Música' : 'Vídeo';
+  return `${label} muito grande: o máximo é ${limitMb} MB. Tenta um arquivo menor.`;
+}
 
 /** No Cloudinary, áudio sobe como "video"; o resto segue o tipo do arquivo. */
 export function cloudinaryResourceType(file: File): 'image' | 'video' | 'raw' {
@@ -29,35 +54,50 @@ export function readAsDataUrl(file: File): Promise<string> {
 
 /**
  * Upload unsigned pro Cloudinary (plano gratuito, sem cartão — o Firebase
- * Storage passou a exigir o plano Blaze). Devolve a secure_url pública.
- * Qualquer falha vira erro curto em português, que quem chamou mostra
- * como toast, igual ao comportamento anterior.
+ * Storage passou a exigir o plano Blaze). Via XHR para ter o progresso
+ * real do envio (fetch não expõe upload progress). Devolve a secure_url.
  */
-async function uploadToCloudinary(
+function uploadToCloudinary(
   uid: string,
   folder: UploadFolder,
   file: File,
+  onProgress?: UploadProgress,
 ): Promise<string> {
-  const form = new FormData();
-  form.append('file', file);
-  form.append('upload_preset', uploadPreset as string);
-  form.append('folder', `zonadub/${uid}/${folder}`);
-  let response: Response;
-  try {
-    response = await fetch(
+  return new Promise((resolve, reject) => {
+    const form = new FormData();
+    form.append('file', file);
+    form.append('upload_preset', uploadPreset as string);
+    form.append('folder', `zonadub/${uid}/${folder}`);
+    const xhr = new XMLHttpRequest();
+    xhr.open(
+      'POST',
       `https://api.cloudinary.com/v1_1/${cloudName}/${cloudinaryResourceType(file)}/upload`,
-      { method: 'POST', body: form },
     );
-  } catch {
-    throw new Error('Não consegui enviar o arquivo. Confere a conexão e tenta de novo.');
-  }
-  const data = (await response.json().catch(() => null)) as {
-    secure_url?: string;
-  } | null;
-  if (!response.ok || !data?.secure_url) {
-    throw new Error('Não consegui enviar o arquivo. Tenta de novo.');
-  }
-  return data.secure_url;
+    xhr.upload.onprogress = (event) => {
+      if (event.lengthComputable && event.total > 0) {
+        onProgress?.(Math.min(100, Math.round((event.loaded / event.total) * 100)));
+      }
+    };
+    xhr.onload = () => {
+      let data: { secure_url?: string } | null = null;
+      try {
+        data = JSON.parse(xhr.responseText) as { secure_url?: string };
+      } catch {
+        data = null;
+      }
+      if (xhr.status >= 200 && xhr.status < 300 && data?.secure_url) {
+        onProgress?.(100);
+        resolve(data.secure_url);
+      } else {
+        reject(new Error('Não consegui enviar o arquivo. Tenta de novo.'));
+      }
+    };
+    xhr.onerror = () =>
+      reject(new Error('Não consegui enviar o arquivo. Confere a conexão e tenta de novo.'));
+    xhr.onabort = () => reject(new Error('Envio cancelado.'));
+    onProgress?.(0);
+    xhr.send(form);
+  });
 }
 
 /**
@@ -71,12 +111,15 @@ async function uploadReal(
   folder: UploadFolder,
   file: File,
   compress: boolean,
+  onProgress?: UploadProgress,
 ): Promise<string | null> {
+  const limitError = uploadLimitError(file);
+  if (limitError) throw new Error(limitError);
   if (!isFirebaseConfigured || !uid) return null;
   const finalFile = compress ? await compressImage(file) : file;
-  if (isCloudinaryConfigured) return uploadToCloudinary(uid, folder, finalFile);
+  if (isCloudinaryConfigured) return uploadToCloudinary(uid, folder, finalFile, onProgress);
   const storage = await import('../services/firebase/storage');
-  return storage.uploadUserFile(uid, folder, finalFile);
+  return storage.uploadUserFile(uid, folder, finalFile, onProgress);
 }
 
 /** Sem usuário logado: data URL local (persiste no aparelho). */
@@ -85,8 +128,12 @@ export async function uploadOrDataUrl(
   folder: UploadFolder,
   file: File,
   compress = false,
+  onProgress?: UploadProgress,
 ): Promise<string> {
-  return (await uploadReal(uid, folder, file, compress)) ?? readAsDataUrl(file);
+  const uploaded = await uploadReal(uid, folder, file, compress, onProgress);
+  if (uploaded) return uploaded;
+  onProgress?.(100);
+  return readAsDataUrl(file);
 }
 
 /** Sem usuário logado: URL local do arquivo (some ao recarregar). */
@@ -95,6 +142,10 @@ export async function uploadMedia(
   folder: UploadFolder,
   file: File,
   compress = false,
+  onProgress?: UploadProgress,
 ): Promise<string> {
-  return (await uploadReal(uid, folder, file, compress)) ?? URL.createObjectURL(file);
+  const uploaded = await uploadReal(uid, folder, file, compress, onProgress);
+  if (uploaded) return uploaded;
+  onProgress?.(100);
+  return URL.createObjectURL(file);
 }

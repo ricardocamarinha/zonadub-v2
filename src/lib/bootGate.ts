@@ -4,9 +4,9 @@
  * até ~90% e segura (creep lento até 94%); quando fica pronto, completa
  * até 100% respeitando o tempo mínimo de leitura da curiosidade.
  */
-export const BOOT_MIN_MS = 1500;
+export const BOOT_MIN_MS = 1000;
 export const BOOT_HOLD_PERCENT = 90;
-export const BOOT_FINISH_MIN_MS = 300;
+export const BOOT_FINISH_MIN_MS = 180;
 /** Segurança: dados nunca prendem a pessoa na tela de carregamento. */
 export const BOOT_DATA_TIMEOUT_MS = 8000;
 

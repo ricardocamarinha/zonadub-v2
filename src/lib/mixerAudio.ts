@@ -11,6 +11,8 @@
  * motor antigo (src/lib/audio.ts), sem eco de mixer.
  */
 
+import { lightAudioUrl } from './media';
+
 /* ------------------------------------------------------------------ */
 /* Grafo compartilhado (um por rota)                                   */
 /* ------------------------------------------------------------------ */
@@ -121,6 +123,7 @@ export class DeckChannel {
   private rate = 1;
   private pauseTimer: number | null = null;
   private fellBack = false;
+  private triedOriginal = false;
   private disposed = false;
   onEnded: (() => void) | null = null;
   onDuration: ((sec: number) => void) | null = null;
@@ -131,17 +134,26 @@ export class DeckChannel {
 
   private createElement(routed: boolean): HTMLAudioElement {
     const el = new Audio();
-    el.preload = 'auto';
+    // Metadata só: o arquivo (leve, MP3 128k) baixa de verdade no play.
+    el.preload = 'metadata';
     if (routed) el.crossOrigin = 'anonymous';
     el.onended = () => this.onEnded?.();
     el.onloadedmetadata = () => {
       if (Number.isFinite(el.duration) && el.duration > 0) this.onDuration?.(el.duration);
     };
     el.onerror = () => {
-      // Sem CORS o arquivo inacessível no modo roteado: tenta direto.
-      if (routed && !this.fellBack && !this.disposed) this.fallbackToDirect();
+      if (this.disposed) return;
+      // Sem CORS no modo roteado: tenta direto. Transformação leve
+      // recusada: tenta a URL original. A música nunca fica muda.
+      if (routed && !this.fellBack) this.fallbackToDirect();
+      else if (!this.triedOriginal) {
+        this.triedOriginal = true;
+        const wasPlaying = !el.paused;
+        el.src = this.url;
+        if (wasPlaying) void el.play().catch(() => undefined);
+      }
     };
-    el.src = this.url;
+    el.src = this.triedOriginal ? this.url : (lightAudioUrl(this.url) ?? this.url);
     if (routed) this.route(el);
     el.playbackRate = this.rate;
     this.applyLevel();
