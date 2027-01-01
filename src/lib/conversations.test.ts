@@ -3,6 +3,7 @@ import type { Conversation } from '../types';
 import {
   appendMessageToConversation,
   appendMessageToPerson,
+  isTypingFresh,
   mergeBackendConversations,
   sortConversationsByLastActivity,
 } from './conversations';
@@ -98,5 +99,23 @@ describe('merge otimista com snapshot do backend', () => {
     ];
     const merged = mergeBackendConversations(local, backend, 'eu');
     expect(merged[0].messages.map((m) => m.id)).toEqual(['srv-1']);
+  });
+});
+
+describe('fixadas e digitando', () => {
+  it('conversa fixada fica no topo mesmo com atividade mais antiga', () => {
+    const pinned = conversations.map((c) =>
+      c.id === 'conv-antiga' ? { ...c, pinned: true } : c,
+    );
+    expect(sortConversationsByLastActivity(pinned).map((c) => c.id)).toEqual([
+      'conv-antiga',
+      'conv-recente',
+    ]);
+  });
+
+  it('sinal de digitando envelhece em poucos segundos', () => {
+    expect(isTypingFresh(10_000, 12_000)).toBe(true);
+    expect(isTypingFresh(10_000, 20_000)).toBe(false);
+    expect(isTypingFresh(undefined, 20_000)).toBe(false);
   });
 });

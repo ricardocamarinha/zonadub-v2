@@ -5,7 +5,16 @@ import type { ChatMessage, Conversation } from '../types';
  * A cópia evita alterar a ordem do estado ao renderizar as listas.
  */
 export function sortConversationsByLastActivity(conversations: Conversation[]): Conversation[] {
-  return [...conversations].sort((a, b) => b.updatedAt - a.updatedAt);
+  // Fixadas primeiro; dentro de cada grupo, última atividade manda.
+  return [...conversations].sort(
+    (a, b) => Number(b.pinned ?? false) - Number(a.pinned ?? false) || b.updatedAt - a.updatedAt,
+  );
+}
+
+/** "Digitando" vale por poucos segundos depois do último sinal. */
+export const TYPING_FRESH_MS = 6000;
+export function isTypingFresh(typingAtMs: number | undefined, now = Date.now()): boolean {
+  return typingAtMs !== undefined && now - typingAtMs < TYPING_FRESH_MS;
 }
 
 /**
