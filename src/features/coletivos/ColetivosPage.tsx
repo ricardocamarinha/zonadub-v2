@@ -40,14 +40,39 @@ function lastMessageLabel(conv: Conversation, meUid?: string): string {
 }
 
 function ConversationRow({ conv }: { conv: Conversation }) {
-  const { users, openConversation, me, onlineUids } = useApp();
+  const { users, openConversation, me, onlineUids, coletivos, openColetivo } = useApp();
   const other = users[conv.otherUid];
   if (!other) return null;
+  const pinnedColetivo = other.pinnedColetivoId
+    ? coletivos.find((c) => c.id === other.pinnedColetivoId)
+    : undefined;
   return (
-    <button type="button" className="list-row" onClick={() => openConversation(conv.id)}>
+    <div
+      className="list-row conversation-row"
+      role="button"
+      tabIndex={0}
+      onClick={() => openConversation(conv.id)}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          openConversation(conv.id);
+        }
+      }}
+    >
       <Avatar name={other.name} hue={other.bannerHue} photoUrl={other.photoUrl} size={46} online={onlineUids.has(other.uid)} />
       <span className="list-row-main">
-        <strong>{other.name}</strong>
+        <span className="name-with-pinned">
+          <strong>{other.name}</strong>
+          {pinnedColetivo && (
+            <ColetivoAvatar
+              name={pinnedColetivo.name}
+              hue={pinnedColetivo.hue}
+              photoUrl={pinnedColetivo.photoUrl || undefined}
+              size={24}
+              onClick={() => openColetivo(pinnedColetivo.id)}
+            />
+          )}
+        </span>
         <small className={conv.unread ? 'is-unread-text' : ''}>
           {lastMessageLabel(conv, me?.uid)}
         </small>
@@ -56,7 +81,7 @@ function ConversationRow({ conv }: { conv: Conversation }) {
         <small>{conv.updatedLabel}</small>
         {conv.unread > 0 && <span className="badge">{conv.unread}</span>}
       </span>
-    </button>
+    </div>
   );
 }
 
@@ -718,8 +743,18 @@ function ColetivoDetail({ coletivo }: { coletivo: Coletivo }) {
 }
 
 function ChatView({ conversationId }: { conversationId: string }) {
-  const { conversations, users, me, posts, openConversation, sendChatMessage, openProfile, onlineUids } =
-    useApp();
+  const {
+    conversations,
+    users,
+    me,
+    posts,
+    openConversation,
+    sendChatMessage,
+    openProfile,
+    onlineUids,
+    coletivos,
+    openColetivo,
+  } = useApp();
   const [text, setText] = useState('');
   const [keyboardOpen, setKeyboardOpen] = useState(false);
   const messagesRef = useRef<HTMLDivElement>(null);
@@ -753,6 +788,9 @@ function ChatView({ conversationId }: { conversationId: string }) {
 
   if (!conv) return null;
   const other = users[conv.otherUid];
+  const pinnedColetivo = other?.pinnedColetivoId
+    ? coletivos.find((c) => c.id === other.pinnedColetivoId)
+    : undefined;
 
   return (
     <div className={`page page--chat${keyboardOpen ? ' is-keyboard-open' : ''}`}>
@@ -774,7 +812,18 @@ function ChatView({ conversationId }: { conversationId: string }) {
           onClick={() => openProfile(other.uid)}
         />
         <div>
-          <strong>{other.name}</strong>
+          <span className="name-with-pinned">
+            <strong>{other.name}</strong>
+            {pinnedColetivo && (
+              <ColetivoAvatar
+                name={pinnedColetivo.name}
+                hue={pinnedColetivo.hue}
+                photoUrl={pinnedColetivo.photoUrl || undefined}
+                size={24}
+                onClick={() => openColetivo(pinnedColetivo.id)}
+              />
+            )}
+          </span>
           <small className="muted">@{other.username}</small>
         </div>
       </header>
