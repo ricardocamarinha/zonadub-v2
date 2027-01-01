@@ -162,6 +162,7 @@ export const PostCard = memo(function PostCard({ post }: { post: Post }) {
     toggleHideLikes,
     toggleHideViews,
     setPlaylistTune,
+    onlineUids,
   } = useApp();
   const [commentsOpen, setCommentsOpen] = useState(false);
   const [optionsOpen, setOptionsOpen] = useState(false);
@@ -215,6 +216,7 @@ export const PostCard = memo(function PostCard({ post }: { post: Post }) {
           hue={author.bannerHue}
           photoUrl={author.photoUrl}
           size={40}
+          online={onlineUids.has(author.uid)}
           onClick={() => openProfile(author.uid)}
           label={`Abrir perfil de ${author.name}`}
         />
