@@ -20,6 +20,7 @@ import { formatClock, hasTemporaryPin, isTemporaryPinActive } from '../../lib/fl
 import { GeocodeError, geocodeAddress } from '../../lib/geocode';
 import { addTileLayerWithFallback } from '../../lib/mapTiles';
 import { uploadOrDataUrl } from '../../lib/upload';
+import { lightImageUrl } from '../../lib/media';
 import { isFirebaseConfigured } from '../../services/firebase/env';
 import type { Flyer, Venue, Zone } from '../../types';
 import '../../styles/area-map.css';
@@ -87,6 +88,7 @@ export default function MapPage() {
   const [venuePhoto, setVenuePhoto] = useState<string | undefined>(undefined);
   const [venuePhotoFile, setVenuePhotoFile] = useState<File | null>(null);
   const [registeringVenue, setRegisteringVenue] = useState(false);
+  const registeringVenueRef = useRef(false);
   const [tilesFailed, setTilesFailed] = useState(false);
 
   useEffect(() => {
@@ -335,7 +337,8 @@ export default function MapPage() {
   };
 
   const submitVenue = async () => {
-    if (registeringVenue) return;
+    if (registeringVenueRef.current) return;
+    registeringVenueRef.current = true;
     setRegisteringVenue(true);
     try {
       // Endereço geocodificado de verdade (nos dois modos): sem coordenada
@@ -380,6 +383,7 @@ export default function MapPage() {
       showToast('Local cadastrado no mapa!');
       window.setTimeout(() => focusVenue(venue), 80);
     } finally {
+      registeringVenueRef.current = false;
       setRegisteringVenue(false);
     }
   };
@@ -454,7 +458,7 @@ export default function MapPage() {
         >
           <span className="sheet-handle" aria-hidden="true" />
           {selected.photoUrl ? (
-            <img loading="lazy" decoding="async" className="venue-photo" src={selected.photoUrl} alt={`Foto de ${selected.name}`} />
+            <img loading="lazy" decoding="async" className="venue-photo" src={lightImageUrl(selected.photoUrl, 900)} alt={`Foto de ${selected.name}`} />
           ) : (
             <div
               className="venue-photo venue-photo--art"
@@ -574,7 +578,7 @@ export default function MapPage() {
           {selectedFlyer.imageUrl ? (
             <img loading="lazy" decoding="async"
               className="venue-photo"
-              src={selectedFlyer.imageUrl}
+              src={lightImageUrl(selectedFlyer.imageUrl, 900)}
               alt={`Flyer de ${selectedFlyer.title}`}
             />
           ) : (
