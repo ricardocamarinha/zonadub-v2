@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useApp } from '../../app/store';
-import { XIcon } from '../../components/icons';
+import { PlusIcon, XIcon } from '../../components/icons';
 import { FlyerActions, flyerBackground } from '../../components/FlyerCard';
 import { PostCard } from '../../components/PostCard';
 import { CreateBar } from '../../components/CreateBar';
@@ -152,18 +152,27 @@ export function HomePage() {
           </div>
         ) : (
           <div className="flyer-zone-empty" role="status">
-            <p className="flyer-zone-empty-title">
-              {zone === 'Todas as zonas'
-                ? 'Aguardando flyers dessa semana'
-                : 'Aguardando flyers dessa zona'}
-            </p>
+            <div className="flyer-zone-empty-text">
+              <p className="flyer-zone-empty-title">
+                {zone === 'Todas as zonas'
+                  ? 'Aguardando flyers dessa semana'
+                  : 'Aguardando flyers dessa zona'}
+              </p>
+              <button
+                type="button"
+                className="flyer-zone-empty-link"
+                onClick={() => setCreateKind('flyer')}
+              >
+                Você pode publicar o flyer do seu evento
+              </button>
+            </div>
             <button
               type="button"
               className="flyer-zone-empty-add"
               aria-label="Publicar flyer do seu evento"
               onClick={() => setCreateKind('flyer')}
             >
-              +
+              <PlusIcon size={22} />
             </button>
           </div>
         )}
