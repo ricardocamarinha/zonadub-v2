@@ -418,7 +418,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
               setFlyers(state.flyers);
               setVenues(state.venues);
               setColetivos(state.coletivos);
-              setOnlineUids(state.onlineUids);
+              setOnlineUids((prev) =>
+                prev.size === state.onlineUids.size &&
+                [...state.onlineUids].every((uid) => prev.has(uid))
+                  ? prev
+                  : state.onlineUids,
+              );
               setConversations((prev) => mergeBackendConversations(prev, state.conversations, uid));
               setNotifications(state.notifications);
               setFollowing(state.following);
