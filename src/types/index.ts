@@ -46,7 +46,7 @@ export interface Tune {
   title: string;
   artist: string;
   durationSec: number;
-  seed: number; // gera o dub sintetizado no demo
+  seed: number; // fallback sintetizado p/ tune sem arquivo
   audioUrl?: string; // arquivo enviado do celular / Storage
   coverHue: number;
   coverUrl?: string; // capa do disco enviada do celular / Storage; sem ela, vale o disco padrão do coverHue
