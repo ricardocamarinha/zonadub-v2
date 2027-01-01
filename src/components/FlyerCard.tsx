@@ -1,5 +1,6 @@
 import { useApp } from '../app/store';
 import { flyerPriceLabel } from '../lib/format';
+import { lightImageUrl } from '../lib/media';
 import type { Flyer } from '../types';
 import { ExpandIcon, MapPinIcon, SendIcon } from './icons';
 
@@ -78,7 +79,7 @@ export function SharedFlyerCard({ flyer }: { flyer: Flyer }) {
       >
         <img decoding="async"
           className={flyer.imageUrl ? undefined : 'shared-flyer-logo'}
-          src={flyer.imageUrl ?? '/assets/logo-zonadub.webp'}
+          src={lightImageUrl(flyer.imageUrl, 600) ?? '/assets/logo-zonadub.webp'}
           alt=""
           loading="lazy"
         />

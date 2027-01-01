@@ -2,6 +2,7 @@ import { memo } from 'react';
 import { useLibraryPlayer } from '../app/libraryPlayer';
 import { useApp } from '../app/store';
 import type { Playlist } from '../types';
+import { lightImageUrl } from '../lib/media';
 import { BookmarkIcon, DiscIcon, PauseIcon, PlayIcon } from './icons';
 
 /**
@@ -20,7 +21,7 @@ export function PlaylistCover({
     return (
       <img loading="lazy" decoding="async"
         className="playlist-cover"
-        src={playlist.coverUrl}
+        src={lightImageUrl(playlist.coverUrl, 300)}
         alt=""
         style={{ width: size, height: size }}
       />
@@ -35,7 +36,7 @@ export function PlaylistCover({
     >
       {cells.map((tune, i) =>
         tune?.coverUrl ? (
-          <img loading="lazy" decoding="async" key={i} src={tune.coverUrl} alt="" />
+          <img loading="lazy" decoding="async" key={i} src={lightImageUrl(tune.coverUrl, 200)} alt="" />
         ) : (
           <span
             key={i}

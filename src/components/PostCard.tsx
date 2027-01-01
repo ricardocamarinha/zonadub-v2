@@ -2,6 +2,7 @@ import { memo, useEffect, useId, useRef, useState } from 'react';
 import { useApp } from '../app/store';
 import { SynthTunePlayer, claimAudioFocus, registerAudioFocus } from '../lib/audio';
 import { formatCount, formatTime } from '../lib/format';
+import { lightAudioUrl, lightImageUrl, lightVideoUrl } from '../lib/media';
 import type { Post, Tune } from '../types';
 import { Avatar, ColetivoAvatar } from './Avatar';
 import { SharedFlyerCard } from './FlyerCard';
@@ -64,8 +65,18 @@ export function TuneMiniPlayer({
   const toggle = () => {
     if (tune.audioUrl) {
       if (!audioRef.current) {
-        audioRef.current = new Audio(tune.audioUrl);
-        audioRef.current.onended = () => setPlaying(false);
+        // Entrega leve (MP3 128k); se a transformação falhar, cai pra original.
+        const audio = new Audio();
+        audio.preload = 'none';
+        audio.src = lightAudioUrl(tune.audioUrl) ?? tune.audioUrl;
+        audio.onerror = () => {
+          if (tune.audioUrl && audio.src !== tune.audioUrl) {
+            audio.src = tune.audioUrl;
+            void audio.play().catch(() => setPlaying(false));
+          }
+        };
+        audio.onended = () => setPlaying(false);
+        audioRef.current = audio;
       }
       if (playing) audioRef.current.pause();
       else {
@@ -92,7 +103,7 @@ export function TuneMiniPlayer({
         style={
           tune.coverUrl
             ? {
-                backgroundImage: `url(${tune.coverUrl})`,
+                backgroundImage: `url(${lightImageUrl(tune.coverUrl, 400)})`,
                 backgroundSize: 'cover',
                 backgroundPosition: 'center',
               }
@@ -161,12 +172,14 @@ export const PostCard = memo(function PostCard({ post }: { post: Post }) {
     registerVideoView,
     toggleHideLikes,
     toggleHideViews,
+    deletePost,
     setPlaylistTune,
     onlineUids,
   } = useApp();
   const [commentsOpen, setCommentsOpen] = useState(false);
   const [optionsOpen, setOptionsOpen] = useState(false);
   const [confirmUnfollow, setConfirmUnfollow] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const [videoPlaying, setVideoPlaying] = useState(false);
   const [commentText, setCommentText] = useState('');
   const articleRef = useRef<HTMLElement | null>(null);
@@ -324,6 +337,22 @@ export const PostCard = memo(function PostCard({ post }: { post: Post }) {
                     <span className={`switch${post.hideViews ? ' is-on' : ''}`} aria-hidden="true"><span /></span>
                   </button>
                 )}
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="post-options-delete"
+                  onClick={() => {
+                    if (confirmDelete) {
+                      setOptionsOpen(false);
+                      deletePost(post.id);
+                    } else {
+                      setConfirmDelete(true);
+                      window.setTimeout(() => setConfirmDelete(false), 3000);
+                    }
+                  }}
+                >
+                  {confirmDelete ? 'Excluir mesmo? Toque de novo' : 'Excluir publicação'}
+                </button>
               </span>
             )}
           </span>
@@ -334,7 +363,7 @@ export const PostCard = memo(function PostCard({ post }: { post: Post }) {
         (post.mediaUrl ? (
           <img loading="lazy" decoding="async"
             className="post-media-img"
-            src={post.mediaUrl}
+            src={lightImageUrl(post.mediaUrl, 1080)}
             alt={post.mediaLabel ?? 'Foto do post'}
           />
         ) : (
@@ -353,7 +382,7 @@ export const PostCard = memo(function PostCard({ post }: { post: Post }) {
         (post.mediaUrl ? (
           <video
             className="post-media-img"
-            src={post.mediaUrl}
+            src={lightVideoUrl(post.mediaUrl)}
             controls
             playsInline
             preload="metadata"

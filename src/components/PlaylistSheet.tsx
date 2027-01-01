@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useApp } from '../app/store';
 import { uploadOrDataUrl } from '../lib/upload';
 import { PlaylistCover } from './PlaylistUI';
@@ -20,6 +20,7 @@ export function AddToPlaylistSheet() {
   const [name, setName] = useState('');
   const [coverFile, setCoverFile] = useState<File | null>(null);
   const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
   if (!playlistTune) return null;
 
   const mine = playlists.filter((pl) => pl.ownerUid === me?.uid);
@@ -31,7 +32,8 @@ export function AddToPlaylistSheet() {
   };
 
   const submitCreate = async () => {
-    if (!name.trim() || saving) return;
+    if (!name.trim() || savingRef.current) return;
+    savingRef.current = true;
     setSaving(true);
     try {
       // Capa sobe pelo Cloudinary.
@@ -43,6 +45,7 @@ export function AddToPlaylistSheet() {
     } catch {
       showToast('Não consegui enviar a capa. Tenta de novo.');
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   };

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { nextId, useApp } from '../app/store';
 import { CREDITS_PER_AD, FLYER_COST_CREDITS } from '../services/ads/ads';
 import { eventDateLabel, eventTimeLabel, eventWindow } from '../lib/flyerEvent';
@@ -6,6 +6,7 @@ import { GeocodeError, geocodeAddress } from '../lib/geocode';
 import type { Flyer, Zone } from '../types';
 import { Sheet } from './Sheet';
 import { UploadArea } from './UploadArea';
+import { UploadProgress } from './UploadProgress';
 import { uploadMedia } from '../lib/upload';
 
 /** Mídia sobe pelo Cloudinary. */
@@ -25,6 +26,7 @@ function nextSaturdayValue(): string {
 /** Anúncio premiado simulado até ligar AdMob/AdSense + confirmação no servidor. */
 export function SimulatedAd({ onReward, onClose }: { onReward: () => void; onClose: () => void }) {
   const [seconds, setSeconds] = useState(5);
+  const rewardedRef = useRef(false);
   useEffect(() => {
     if (seconds <= 0) return;
     const id = window.setTimeout(() => setSeconds((s) => s - 1), 1000);
@@ -46,6 +48,8 @@ export function SimulatedAd({ onReward, onClose }: { onReward: () => void; onClo
           className="btn btn--primary btn--block"
           disabled={seconds > 0}
           onClick={() => {
+            if (rewardedRef.current) return;
+            rewardedRef.current = true;
             onReward();
             onClose();
           }}
@@ -78,6 +82,51 @@ export function CreateSheets() {
   } = useApp();
   const [adOpen, setAdOpen] = useState(false);
   const [pendingFlyer, setPendingFlyer] = useState<Flyer | null>(null);
+  // Anti-duplo-clique: trava síncrona (ref) + botão desabilitado. Apertar
+  // Publicar várias vezes publica uma vez só.
+  const [submitting, setSubmitting] = useState(false);
+  const submittingRef = useRef(false);
+  const flyerRewardRef = useRef(false);
+  const [upload, setUpload] = useState<{ label: string; percent: number } | null>(null);
+  const beginSubmit = (): boolean => {
+    if (submittingRef.current) return false;
+    submittingRef.current = true;
+    setSubmitting(true);
+    return true;
+  };
+  const endSubmit = () => {
+    submittingRef.current = false;
+    setSubmitting(false);
+  };
+  /** Upload com barrinha de progresso real embaixo do formulário. */
+  const uploadWithProgress = async (
+    label: string,
+    folder: 'photos' | 'videos' | 'tunes',
+    file: File,
+    compress = false,
+  ): Promise<string> => {
+    setUpload({ label, percent: 0 });
+    try {
+      return await uploadFile(me!.uid, folder, file, compress, (percent) =>
+        setUpload({ label, percent }),
+      );
+    } finally {
+      setUpload(null);
+    }
+  };
+  const uploadOrToast = async (
+    label: string,
+    folder: 'photos' | 'videos' | 'tunes',
+    file: File,
+    compress = false,
+  ): Promise<string | null> => {
+    try {
+      return await uploadWithProgress(label, folder, file, compress);
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'Não consegui enviar o arquivo.');
+      return null;
+    }
+  };
 
   // post
   const [postText, setPostText] = useState('');
@@ -241,6 +290,8 @@ export function CreateSheets() {
   };
 
   const submitFlyer = async () => {
+    if (!beginSubmit()) return;
+    try {
     setFlyerError(null);
     let coords: { lat: number; lng: number } | undefined;
     if (locationMode === 'address') {
@@ -266,8 +317,12 @@ export function CreateSheets() {
       return;
     }
     if (!publishFlyer(flyer)) {
+      flyerRewardRef.current = false;
       setPendingFlyer(flyer);
       setAdOpen(true);
+    }
+    } finally {
+      endSubmit();
     }
   };
 
@@ -292,6 +347,7 @@ export function CreateSheets() {
                 role="tab"
                 aria-selected={createKind === kind}
                 className={createKind === kind ? 'is-active' : ''}
+                disabled={submitting || upload !== null}
                 onClick={() => setCreateKind(kind)}
               >
                 {label}
@@ -308,12 +364,15 @@ export function CreateSheets() {
             className="form"
             onSubmit={(e) => {
               e.preventDefault();
+              if (upload !== null) return;
               if ((createKind === 'photo' || createKind === 'video') && !postMedia) {
                 showToast(
                   createKind === 'photo' ? 'Escolha a foto para publicar.' : 'Escolha o vídeo para publicar.',
                 );
                 return;
               }
+              if (!beginSubmit()) return;
+              try {
               const kind =
                 createKind === 'post'
                   ? postMedia
@@ -354,6 +413,9 @@ export function CreateSheets() {
                   ? 'Publicado no coletivo!'
                   : 'Publicado no seu perfil!',
               );
+              } finally {
+                endSubmit();
+              }
             }}
           >
             {(createKind === 'photo' || createKind === 'video' || createKind === 'post') && (
@@ -374,8 +436,13 @@ export function CreateSheets() {
                   onRemove={() => setPostMedia(null)}
                   onFile={async (file) => {
                     const isVideo = file.type.startsWith('video/');
-                    const url = await uploadFile(me.uid, isVideo ? 'videos' : 'photos', file, !isVideo);
-                    setPostMedia({ name: file.name, url, size: file.size, type: file.type });
+                    const url = await uploadOrToast(
+                      isVideo ? 'Enviando vídeo' : 'Enviando foto',
+                      isVideo ? 'videos' : 'photos',
+                      file,
+                      !isVideo,
+                    );
+                    if (url) setPostMedia({ name: file.name, url, size: file.size, type: file.type });
                   }}
                 />
               </div>
@@ -403,8 +470,13 @@ export function CreateSheets() {
                 </select>
               </label>
             )}
-            <button type="submit" className="btn btn--primary btn--block">
-              Publicar
+            {upload && <UploadProgress label={upload.label} percent={upload.percent} />}
+            <button
+              type="submit"
+              className="btn btn--primary btn--block"
+              disabled={submitting || upload !== null}
+            >
+              {submitting ? 'Publicando…' : 'Publicar'}
             </button>
           </form>
         )}
@@ -414,7 +486,11 @@ export function CreateSheets() {
             className="form"
             onSubmit={async (e) => {
               e.preventDefault();
-              const audioUrl = tuneFile ? await uploadFile(me.uid, 'tunes', tuneFile) : undefined;
+              if (!beginSubmit()) return;
+              try {
+              const audioUrl = tuneFile
+                ? await uploadWithProgress('Enviando música', 'tunes', tuneFile)
+                : undefined;
               addPost({
                 id: nextId('post'),
                 authorUid: me.uid,
@@ -446,6 +522,13 @@ export function CreateSheets() {
               setTuneCover(null);
               close();
               showToast(createColetivoId ? 'Tune publicada no coletivo!' : 'Tune publicada no seu perfil!');
+              } catch (error) {
+                showToast(
+                  error instanceof Error ? error.message : 'Não consegui publicar a tune.',
+                );
+              } finally {
+                endSubmit();
+              }
             }}
           >
             <div className="tune-uploads">
@@ -459,8 +542,8 @@ export function CreateSheets() {
                   previewUrl={tuneCover?.url}
                   onRemove={() => setTuneCover(null)}
                   onFile={async (file) => {
-                    const url = await uploadFile(me.uid, 'photos', file, true);
-                    setTuneCover({ name: file.name, url, size: file.size });
+                    const url = await uploadOrToast('Enviando capa', 'photos', file, true);
+                    if (url) setTuneCover({ name: file.name, url, size: file.size });
                   }}
                 />
               </div>
@@ -492,8 +575,13 @@ export function CreateSheets() {
                 placeholder="Conta como foi essa pedrada…"
               />
             </label>
-            <button type="submit" className="btn btn--primary btn--block">
-              Postar tune
+            {upload && <UploadProgress label={upload.label} percent={upload.percent} />}
+            <button
+              type="submit"
+              className="btn btn--primary btn--block"
+              disabled={submitting || upload !== null}
+            >
+              {submitting ? 'Publicando…' : 'Postar tune'}
             </button>
           </form>
         )}
@@ -519,8 +607,8 @@ export function CreateSheets() {
                 previewUrl={flyerImage?.url}
                 onRemove={() => setFlyerImage(null)}
                 onFile={async (file) => {
-                  const url = await uploadFile(me.uid, 'photos', file, true);
-                  setFlyerImage({ name: file.name, url, size: file.size });
+                  const url = await uploadOrToast('Enviando arte', 'photos', file, true);
+                  if (url) setFlyerImage({ name: file.name, url, size: file.size });
                 }}
               />
             </div>
@@ -704,8 +792,15 @@ export function CreateSheets() {
                 </label>
               )}
             </fieldset>
-            <button type="submit" className="btn btn--primary btn--block" disabled={geocoding}>
-              {geocoding
+            {upload && <UploadProgress label={upload.label} percent={upload.percent} />}
+            <button
+              type="submit"
+              className="btn btn--primary btn--block"
+              disabled={geocoding || submitting || upload !== null}
+            >
+              {submitting
+                ? 'Publicando…'
+                : geocoding
                 ? 'Buscando o endereço no mapa…'
                 : me.credits >= FLYER_COST_CREDITS
                   ? `Publicar flyer (−${FLYER_COST_CREDITS} créditos)`
@@ -714,6 +809,7 @@ export function CreateSheets() {
             <button
               type="button"
               className="btn btn--ghost btn--block"
+              disabled={submitting}
               onClick={() => setAdOpen(true)}
             >
               Assistir anúncio (+{CREDITS_PER_AD} créditos)
@@ -732,6 +828,8 @@ export function CreateSheets() {
               className="form"
               onSubmit={(e) => {
                 e.preventDefault();
+                if (upload !== null || !beginSubmit()) return;
+                try {
                 const coletivo = {
                   id: nextId('coletivo'),
                   name: coletivoName.trim(),
@@ -753,6 +851,9 @@ export function CreateSheets() {
                 setTab('coletivos');
                 openColetivo(coletivo.id);
                 showToast('Coletivo criado!');
+                } finally {
+                  endSubmit();
+                }
               }}
             >
               <p className="muted empty-note">
@@ -769,8 +870,8 @@ export function CreateSheets() {
                   previewUrl={coletivoPhoto?.url}
                   onRemove={() => setColetivoPhoto(null)}
                   onFile={async (file) => {
-                    const url = await uploadFile(me.uid, 'photos', file, true);
-                    setColetivoPhoto({ name: file.name, url, size: file.size });
+                    const url = await uploadOrToast('Enviando foto', 'photos', file, true);
+                    if (url) setColetivoPhoto({ name: file.name, url, size: file.size });
                   }}
                 />
               </div>
@@ -784,8 +885,8 @@ export function CreateSheets() {
                   previewUrl={coletivoBanner?.url}
                   onRemove={() => setColetivoBanner(null)}
                   onFile={async (file) => {
-                    const url = await uploadFile(me.uid, 'photos', file, true);
-                    setColetivoBanner({ name: file.name, url, size: file.size });
+                    const url = await uploadOrToast('Enviando banner', 'photos', file, true);
+                    if (url) setColetivoBanner({ name: file.name, url, size: file.size });
                   }}
                 />
               </div>
@@ -807,8 +908,13 @@ export function CreateSheets() {
                   placeholder="Qual é a missão do coletivo?"
                 />
               </label>
-              <button type="submit" className="btn btn--primary btn--block">
-                Criar coletivo
+              {upload && <UploadProgress label={upload.label} percent={upload.percent} />}
+              <button
+                type="submit"
+                className="btn btn--primary btn--block"
+                disabled={submitting || upload !== null}
+              >
+                {submitting ? 'Criando…' : 'Criar coletivo'}
               </button>
             </form>
           ))}
@@ -818,6 +924,8 @@ export function CreateSheets() {
         <SimulatedAd
           onClose={() => setAdOpen(false)}
           onReward={() => {
+            if (flyerRewardRef.current) return;
+            flyerRewardRef.current = true;
             if (pendingFlyer) {
               // +10 do anúncio e −10 do flyer se anulam: saldo fica igual
               // e o flyer entra direto (sem depender do estado atualizado).

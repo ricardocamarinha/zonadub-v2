@@ -1,4 +1,5 @@
 import { initials } from '../lib/format';
+import { lightImageUrl } from '../lib/media';
 
 interface AvatarProps {
   name: string;
@@ -12,7 +13,7 @@ interface AvatarProps {
 
 export function Avatar({ name, hue, photoUrl, size = 40, online, onClick, label }: AvatarProps) {
   const content = photoUrl ? (
-    <img loading="lazy" decoding="async" src={photoUrl} alt={name} className="avatar-img" />
+    <img loading="lazy" decoding="async" src={lightImageUrl(photoUrl, Math.max(96, size * 2))} alt={name} className="avatar-img" />
   ) : (
     <span className="avatar-initials" style={{ fontSize: size * 0.38 }}>
       {initials(name)}

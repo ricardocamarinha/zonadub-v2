@@ -1,3 +1,5 @@
+import { lightImageUrl } from '../lib/media';
+
 interface VinylDiscProps {
   /** Capa da música; com capa, ela aparece redonda no lugar do vinil. */
   coverUrl?: string;
@@ -19,7 +21,7 @@ export function VinylDisc({ coverUrl, hue = 140, size = 34, spinning = false }: 
       aria-hidden="true"
     >
       {coverUrl ? (
-        <img loading="lazy" decoding="async" src={coverUrl} alt="" />
+        <img loading="lazy" decoding="async" src={lightImageUrl(coverUrl, 200)} alt="" />
       ) : (
         <svg viewBox="0 0 48 48" width={size} height={size}>
           <circle cx="24" cy="24" r="23" fill="#111" />
