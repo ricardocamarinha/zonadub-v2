@@ -3740,3 +3740,107 @@ button:active {
   padding: 6px 14px;
   font-size: 0.85rem;
 }
+
+/* ---------- Tela de carregamento ---------- */
+.loading-bar {
+  width: min(280px, 72vw);
+  height: 6px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  overflow: hidden;
+}
+.loading-bar-fill {
+  height: 100%;
+  width: 100%;
+  border-radius: inherit;
+  transform-origin: left;
+  background: linear-gradient(90deg, var(--green), var(--yellow) 50%, var(--red));
+  background-size: 200% 100%;
+  animation:
+    loading-bar-grow 2.4s linear infinite,
+    loading-bar-flow 2.4s linear infinite;
+}
+@keyframes loading-bar-grow {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
+@keyframes loading-bar-flow {
+  from { background-position: 0% 50%; }
+  to { background-position: 100% 50%; }
+}
+.loading-curiosity {
+  width: min(340px, 88vw);
+  padding: 14px 18px;
+  border-radius: 18px;
+  border: 1px solid var(--border);
+  /* Mesmo background da mensagem "Aguardando flyers". */
+  background: linear-gradient(
+    100deg,
+    color-mix(in srgb, var(--green) 30%, var(--surface)),
+    color-mix(in srgb, var(--yellow) 30%, var(--surface)) 35%,
+    color-mix(in srgb, var(--red) 28%, var(--surface)) 65%,
+    color-mix(in srgb, var(--green) 30%, var(--surface))
+  );
+  background-size: 220% 220%;
+  animation: loading-curiosity-drift 14s ease-in-out infinite alternate;
+  color: var(--text);
+}
+@keyframes loading-curiosity-drift {
+  from { background-position: 0% 50%; }
+  to { background-position: 100% 50%; }
+}
+.loading-curiosity strong {
+  display: block;
+  font-size: 0.98rem;
+  margin-bottom: 4px;
+}
+.loading-curiosity p {
+  margin: 0;
+  font-size: 0.86rem;
+  line-height: 1.45;
+  color: var(--muted);
+}
+@media (prefers-reduced-motion: reduce) {
+  .loading-bar-fill,
+  .loading-curiosity {
+    animation: none;
+  }
+}
+
+/* ---------- Archivo Black: títulos e nomes ---------- */
+/* Mesma fonte/grossura de "Flyers da Semana": Mensagens, Coletivos,
+   Mixer, Sirenes, Biblioteca e demais títulos de página. */
+.page-title {
+  font-family: 'Archivo Black', 'Arial Black', Impact, system-ui, sans-serif;
+  font-weight: 400;
+  font-size: 1.12rem;
+  letter-spacing: 0.01em;
+  text-transform: uppercase;
+}
+/* Deck / Sirenes / Biblioteca no Mixer. */
+.mixer-parts button {
+  font-family: 'Archivo Black', 'Arial Black', Impact, system-ui, sans-serif;
+  font-weight: 400;
+  font-size: 0.78rem;
+  letter-spacing: 0.01em;
+  text-transform: uppercase;
+}
+/* Nome no perfil e nomes das pessoas no feed. */
+.profile-name {
+  font-family: 'Archivo Black', 'Arial Black', Impact, system-ui, sans-serif;
+  font-weight: 400;
+  font-size: 1.18rem;
+  letter-spacing: 0.01em;
+}
+.post-author-name {
+  font-family: 'Archivo Black', 'Arial Black', Impact, system-ui, sans-serif;
+  font-weight: 400;
+  font-size: 0.88rem;
+  letter-spacing: 0.01em;
+}
+/* Abas do perfil só com ícones. */
+.profile-tabs button {
+  display: grid;
+  place-items: center;
+  padding: 11px 6px 9px;
+}
