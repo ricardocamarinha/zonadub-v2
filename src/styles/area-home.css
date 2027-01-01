@@ -62,7 +62,7 @@ nav.bottom-nav .bottom-nav-item:focus-visible {
 /* ---------- Flyers: zona sem flyer ---------- */
 .page--home .flyer-zone-empty {
   margin: 14px 16px 20px;
-  padding: 22px 16px;
+  padding: 22px 12px;
   border-radius: 18px;
   border: 1px solid color-mix(in srgb, var(--yellow) 35%, var(--border));
   /* Fundo reggae se mexendo de leve: gradiente largo deslizando devagar. */
@@ -80,7 +80,9 @@ nav.bottom-nav .bottom-nav-item:focus-visible {
   /* Mesma fonte do título "Flyers da Semana". */
   font-family: 'Archivo Black', 'Arial Black', Impact, system-ui, sans-serif;
   font-weight: 900;
-  font-size: clamp(1rem, 4.6vw, 1.25rem);
+  /* Menor pra caber numa linha só no celular, sem quebrar. */
+  font-size: clamp(0.72rem, 3.9vw, 1rem);
+  white-space: nowrap;
   line-height: 1.2;
   letter-spacing: -0.01em;
   text-transform: uppercase;
