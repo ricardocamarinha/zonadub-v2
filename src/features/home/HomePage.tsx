@@ -71,9 +71,16 @@ function FlyerLightbox({ flyer, onClose }: { flyer: Flyer; onClose: () => void }
           style={flyer.imageUrl ? undefined : { background: flyerBackground(flyer) }}
         >
           {flyer.imageUrl ? (
-            <img loading="lazy" decoding="async" src={flyer.imageUrl} alt={`Flyer ${flyer.title}`} />
+            <img
+              loading="lazy"
+              decoding="async"
+              src={flyer.imageUrl}
+              alt={`Flyer ${flyer.title}`}
+            />
           ) : (
-            <img loading="lazy" decoding="async"
+            <img
+              loading="lazy"
+              decoding="async"
               className="flyer-lightbox-logo"
               src="/assets/logo-zonadub.webp"
               alt={`Flyer ${flyer.title}`}
@@ -108,7 +115,7 @@ function FlyerLightbox({ flyer, onClose }: { flyer: Flyer; onClose: () => void }
 }
 
 export function HomePage() {
-  const { flyers, posts, setCreateKind, blocked } = useApp();
+  const { flyers, posts, blocked } = useApp();
   const [zone, setZone] = useState<(typeof ZONE_FILTERS)[number]>('Todas as zonas');
   const [expandedFlyer, setExpandedFlyer] = useState<Flyer | null>(null);
   const visibleFlyers = flyers.filter((f) => zone === 'Todas as zonas' || f.zone === zone);
@@ -135,22 +142,22 @@ export function HomePage() {
             </button>
           ))}
         </div>
-        <div className="flyer-carousel">
-          {visibleFlyers.map((flyer) => (
-            <FlyerCard key={flyer.id} flyer={flyer} onExpand={setExpandedFlyer} />
-          ))}
-          <button
-            type="button"
-            className="flyer-card flyer-card--publish"
-            onClick={() => setCreateKind('flyer')}
-          >
-            <span className="flyer-publish-plus">+</span>
-            <strong>Publicar flyer</strong>
-          </button>
-          {visibleFlyers.length === 0 && (
-            <p className="muted flyer-empty">Nenhum flyer nessa zona essa semana.</p>
-          )}
-        </div>
+        {/* Sem card gigante de publicar: publicar é pelo botão Flyer da
+            área de criar logo abaixo. Zona vazia mostra só o aviso. */}
+        {visibleFlyers.length > 0 ? (
+          <div className="flyer-carousel">
+            {visibleFlyers.map((flyer) => (
+              <FlyerCard key={flyer.id} flyer={flyer} onExpand={setExpandedFlyer} />
+            ))}
+          </div>
+        ) : (
+          <p className="flyer-zone-empty" role="status">
+            {zone === 'Todas as zonas'
+              ? 'Aguardando flyers dessa semana'
+              : 'Aguardando flyers dessa zona'}
+            <small>Publique pelo botão Flyer aqui embaixo.</small>
+          </p>
+        )}
       </section>
 
       {/* Área de criar nos dois lugares: aqui abaixo dos flyers, antes do
