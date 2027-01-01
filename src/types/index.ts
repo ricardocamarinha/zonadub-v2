@@ -15,6 +15,10 @@ export interface UserProfile {
   accountType: AccountType;
   isPrivate: boolean;
   pinnedColetivoId?: string;
+  /** Conversas fixadas no topo da lista de mensagens (ids). */
+  pinnedConversationIds?: string[];
+  /** Coletivos fixados no topo da lista de coletivos (ids). */
+  pinnedColetivoIds?: string[];
   pinnedMusic?: {
     title: string;
     artist: string;
@@ -161,6 +165,10 @@ export interface ChatMessage {
   id: string;
   senderUid: string;
   text?: string;
+  /** Citação da mensagem respondida (estilo Instagram): snapshot curto. */
+  replyTo?: { id: string; senderUid: string; text: string };
+  /** Mensagem excluída pelo autor: vira "Mensagem excluída" pros dois. */
+  deleted?: boolean;
   postId?: string;
   flyer?: Flyer; // flyer compartilhado na conversa (snapshot)
   playlist?: Playlist; // playlist compartilhada na conversa (snapshot)
@@ -178,6 +186,8 @@ export interface Conversation {
   messages: ChatMessage[];
   /** Epoch da última leitura do OUTRO participante (visualizado ✓✓). */
   otherLastReadMs?: number;
+  /** Fixada no topo da lista (preferência minha, no meu perfil). */
+  pinned?: boolean;
 }
 
 export type NotificationKind =
