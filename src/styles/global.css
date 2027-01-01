@@ -3746,7 +3746,6 @@ button.history-term:hover {
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
 }
 
-
 /* ---------- Transições de toque/navegação (fluido e rápido) ---------- */
 .page {
   animation: page-in 0.19s cubic-bezier(0.22, 0.61, 0.36, 1) backwards;
@@ -3843,8 +3842,12 @@ button:active {
   animation: loading-bar-flow 2.4s linear infinite;
 }
 @keyframes loading-bar-flow {
-  from { background-position: 0% 50%; }
-  to { background-position: 100% 50%; }
+  from {
+    background-position: 0% 50%;
+  }
+  to {
+    background-position: 100% 50%;
+  }
 }
 .loading-curiosity {
   width: min(340px, 88vw);
@@ -3864,8 +3867,12 @@ button:active {
   color: var(--text);
 }
 @keyframes loading-curiosity-drift {
-  from { background-position: 0% 50%; }
-  to { background-position: 100% 50%; }
+  from {
+    background-position: 0% 50%;
+  }
+  to {
+    background-position: 100% 50%;
+  }
 }
 .loading-curiosity strong {
   display: block;
@@ -4000,7 +4007,6 @@ button:active {
 button.coletivo-container:hover {
   background: var(--surface-2);
 }
-
 
 /* ---------- Rodada: folhas, Criar, Mixer ícones, mapa, presença ---------- */
 /* Folha sempre acima da barra inferior e centralizada; conteúdo rola
@@ -4139,4 +4145,36 @@ html[data-theme='dark'] .zd-tiles-light .leaflet-tile {
   .publish-bar {
     animation: none;
   }
+}
+
+/* ---------- Criar abaixo da risquinha divisória (Home e perfil) ---------- */
+.create-divider {
+  border-top: 1px solid var(--border);
+}
+/* A risca subiu pra cima do criar: o 1º post não repete a divisória. */
+.page--home .create-bar + section .post:first-child,
+.page--profile .create-bar + .post {
+  border-top: none;
+}
+
+/* ---------- Tela de carregamento centralizada no meio da tela ---------- */
+/* Fora do fluxo do app-main (sem padding de header/menu empurrando):
+   logo + barrinha + curiosidade como um bloco só, bem no centro
+   vertical e horizontal da tela. */
+.loading-page {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 14px;
+  padding: 24px 16px;
+  box-sizing: border-box;
+  overflow-y: auto;
+  background: var(--bg);
+  text-align: center;
+}
+.loading-page .auth-logo {
+  margin: 0 auto;
 }
