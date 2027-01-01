@@ -295,8 +295,8 @@ service cloud.firestore {
         && request.resource.data.participantUids.size() == 2
         && request.auth.uid in request.resource.data.participantUids
         && request.resource.data.participantUids[0] != request.resource.data.participantUids[1];
-      // Participante atualiza preview/updatedAt/lastRead_<uid>; participantes
-      // não mudam. Sem delete.
+      // Participante atualiza preview/updatedAt/lastRead_<uid>/deletedAt_<uid>
+      // (excluir conversa só pra si); participantes não mudam. Sem delete.
       allow update: if signedIn()
         && request.auth.uid in resource.data.participantUids
         && noChanged(['participantUids']);
@@ -306,7 +306,12 @@ service cloud.firestore {
         allow read: if isParticipant(database, conversationId);
         allow create: if isParticipant(database, conversationId)
           && request.resource.data.senderUid == request.auth.uid;
-        allow update, delete: if false;
+        // Autor exclui a própria mensagem (tombstone deleted=true, conteúdo
+        // apagado); remetente e horário nunca mudam. Delete de verdade não.
+        allow update: if isParticipant(database, conversationId)
+          && resource.data.senderUid == request.auth.uid
+          && noChanged(['senderUid', 'createdAt']);
+        allow delete: if false;
       }
     }
 
