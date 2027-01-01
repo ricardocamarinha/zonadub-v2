@@ -4058,3 +4058,85 @@ button.tune-preview-play {
     transition: none;
   }
 }
+
+/* ---------- Rodada: folhas uniformes, publicar em 2º plano, cargos ---------- */
+/* Folha inteira numa cor só do tema, opaca: sem faixa atrás do título,
+   sem gradiente/blur vazando e sem o conteúdo rolando aparecer acima
+   do cabeçalho (era o segundo X e a cor estranha nos prints). */
+.sheet {
+  background: var(--surface);
+  backdrop-filter: none;
+  padding-top: 0;
+}
+.sheet-handle {
+  margin-top: 10px;
+}
+.sheet-header {
+  background: var(--surface);
+  top: 0;
+  z-index: 5;
+  padding-top: 16px;
+}
+/* Botão de localização/recentralizar do mapa: quadrado arredondado. */
+.map-recenter-btn {
+  border-radius: 14px;
+}
+/* Reserva do mapa escuro: OSM claro invertido (a classe do Leaflet vai
+   no container da camada, não no tile — o seletor antigo não pegava). */
+html[data-theme='dark'] .zd-tiles-light .leaflet-tile {
+  filter: invert(92%) hue-rotate(185deg) brightness(0.92) contrast(0.9) saturate(0.55);
+}
+/* Publicando em segundo plano: barrinha fixa abaixo do header. */
+.publish-bar {
+  position: fixed;
+  top: calc(var(--header-h) + var(--player-bar-h));
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(560px, 100%);
+  z-index: 59;
+  padding: 10px 16px 12px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  box-shadow: var(--shadow);
+  animation: publish-bar-in 0.22s ease;
+}
+@keyframes publish-bar-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -8px);
+  }
+}
+/* Função no coletivo abaixo do nome (membros e autores de post). */
+.coletivo-member-role,
+.post-author-role {
+  color: var(--muted);
+  font-size: 0.8rem;
+  text-transform: capitalize;
+}
+.post-author-role {
+  margin-top: 1px;
+}
+/* Editar publicação: capa da tune tocável ao lado do título. */
+.edit-post-cover {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.edit-post-cover > span {
+  display: grid;
+  gap: 2px;
+}
+.edit-post-cover small {
+  color: var(--muted);
+}
+.edit-post-cover-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: inherit;
+}
+@media (prefers-reduced-motion: reduce) {
+  .publish-bar {
+    animation: none;
+  }
+}

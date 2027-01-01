@@ -43,8 +43,8 @@
   transform: scale(0.96);
 }
 
-/* Recentralizar: botão redondo discreto no canto inferior direito.
-   Sem localização ativa, tocar ativa (e centraliza). */
+/* Recentralizar: botão quadrado com bordas arredondadas no canto
+   inferior direito. Sem localização ativa, tocar ativa (e centraliza). */
 .page--map .map-recenter-btn {
   position: fixed;
   z-index: 20;
@@ -52,6 +52,7 @@
   bottom: calc(96px + env(safe-area-inset-bottom));
   width: 48px;
   height: 48px;
+  border-radius: 14px;
 }
 .page--map .map-recenter-btn.is-active {
   color: var(--green);
