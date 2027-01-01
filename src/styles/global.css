@@ -4159,14 +4159,29 @@ html[data-theme='dark'] .zd-tiles-light .leaflet-tile {
   }
 }
 
-/* ---------- Risquinha divisória acima do criar (Home e coletivo) ---------- */
+/* ---------- Risquinho divisório acima do criar (Home e coletivo) ---------- */
+/* Só acima da área de criar e de ponta a ponta: dentro do coletivo a
+   página tem 16px de respiro lateral, então o risquinho estica por cima
+   dele (mesmo truque do banner do coletivo). Na Home a página já é sem
+   respiro lateral, então ele fica na largura normal. */
 .create-divider {
+  width: calc(100% + 32px);
+  margin: 0 -16px;
   border-top: 1px solid var(--border);
 }
-/* Sem risquinha abaixo do criar (Home, perfil e coletivo): o 1º post
-   logo depois da área de criar não repete a borda de cima. */
-.create-bar + section .post:first-child,
-.create-bar + .post {
+.page--home .create-divider {
+  width: 100%;
+  margin: 0;
+}
+/* Sem risquinho abaixo do criar (Home, coletivo e perfil): a área de
+   criar não tem borda embaixo e o 1º post logo depois dela não repete
+   a borda de cima — a linha que separa os posts começa só do 2º post. */
+.create-bar {
+  border-bottom: none;
+}
+.create-bar + section > .post:first-child,
+.create-bar + .post,
+.create-bar ~ article.post:first-of-type {
   border-top: none;
 }
 
