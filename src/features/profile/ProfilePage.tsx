@@ -18,6 +18,7 @@ import {
   MoonIcon,
   PauseIcon,
   PlayIcon,
+  SearchIcon,
   ShieldIcon,
   StarIcon,
   StoreIcon,
@@ -32,7 +33,7 @@ import { PostCard } from '../../components/PostCard';
 import { VinylDisc } from '../../components/VinylDisc';
 import { SynthTunePlayer, claimAudioFocus, registerAudioFocus } from '../../lib/audio';
 import { isFirebaseConfigured } from '../../services/firebase/env';
-import { formatCount } from '../../lib/format';
+import { formatCount, normalizeSearch } from '../../lib/format';
 import { readAsDataUrl, uploadOrDataUrl } from '../../lib/upload';
 import { lightAudioUrl, lightImageUrl } from '../../lib/media';
 import { clampSegmentStart, inSegment, segmentEnd } from '../../lib/pinnedSegment';
@@ -397,6 +398,8 @@ export function ProfilePage({ viewingUid }: { viewingUid?: string }) {
     goToVenue,
     showToast,
     recommendedTunes,
+    toggleSave,
+    setPublishing,
     onlineUids,
   } = useApp();
   const [view, setView] = useState<ProfileView>('main');
@@ -412,6 +415,7 @@ export function ProfilePage({ viewingUid }: { viewingUid?: string }) {
   const [mediaPreview, setMediaPreview] = useState<{ photoUrl?: string; bannerUrl?: string }>({});
   const [pinnedPlaying, setPinnedPlaying] = useState(false);
   const [pickerTune, setPickerTune] = useState<Tune | null>(null);
+  const [paraVoceQuery, setParaVoceQuery] = useState('');
   const pinnedAudioRef = useRef<HTMLAudioElement | null>(null);
   const pinnedSynthRef = useRef<SynthTunePlayer | null>(null);
 
@@ -489,10 +493,14 @@ export function ProfilePage({ viewingUid }: { viewingUid?: string }) {
       setMediaPreview((prev) => ({ ...prev, [field]: previewUrl }));
     }
     try {
-      const url = await uploadOrDataUrl(me?.uid, 'profile', file, true);
+      setPublishing({ label: 'Enviando foto', percent: 0 });
+      const url = await uploadOrDataUrl(me?.uid, 'profile', file, true, (percent) =>
+        setPublishing({ label: 'Enviando foto', percent }),
+      );
       updateMe({ [field]: url });
       showToast(successMessage);
     } finally {
+      setPublishing(null);
       setMediaPreview((prev) => ({ ...prev, [field]: undefined }));
     }
   };
@@ -562,7 +570,10 @@ export function ProfilePage({ viewingUid }: { viewingUid?: string }) {
   const effectiveBannerUrl = (isMe ? mediaPreview.bannerUrl : undefined) ?? user.bannerUrl;
 
   // "Para você": mesma lista da Biblioteca — toda tune postada entra.
-  const paraVoceTunes = recommendedTunes;
+  const paraVoceTunes = recommendedTunes.filter((tune) => {
+    const q = normalizeSearch(paraVoceQuery);
+    return !q || normalizeSearch(`${tune.title} ${tune.artist}`).includes(q);
+  });
 
   // A pílula toca quando há áudio: arquivo enviado ou tune favoritada.
   const pinnedTune = user.pinnedMusic?.tuneId
@@ -738,30 +749,54 @@ export function ProfilePage({ viewingUid }: { viewingUid?: string }) {
           <div className="pinned-music-edit">
             <span className="edit-media-label">Música fixada</span>
             <span className="edit-media-label">Para você</span>
+            <label className="search-field">
+              <SearchIcon size={18} />
+              <input
+                value={paraVoceQuery}
+                onChange={(e) => setParaVoceQuery(e.target.value)}
+                placeholder="Buscar tune…"
+                aria-label="Buscar tune no Para você"
+              />
+            </label>
             {paraVoceTunes.length === 0 ? (
               <p className="muted">
-                Nenhuma tune postada ainda. Quando alguém postar uma tune, ela aparece aqui pra você
-                fixar no perfil.
+                {paraVoceQuery.trim()
+                  ? 'Nenhuma tune encontrada nessa busca.'
+                  : 'Nenhuma tune postada ainda. Quando alguém postar uma tune, ela aparece aqui pra você fixar no perfil.'}
               </p>
             ) : (
               <div className="favorite-tunes">
                 {paraVoceTunes.map((tune) => {
                   const selected = user.pinnedMusic?.tuneId === tune.id;
+                  const tunePost = posts.find((post) => post.tune?.id === tune.id);
+                  const saved = Boolean(tunePost?.savedByMe);
                   return (
-                    <button
-                      key={tune.id}
-                      type="button"
-                      className={`favorite-tune${selected ? ' is-selected' : ''}`}
-                      aria-pressed={selected}
-                      onClick={() => setPickerTune(tune)}
-                    >
-                      <VinylDisc coverUrl={tune.coverUrl} hue={tune.coverHue} size={40} />
-                      <span className="list-row-main">
-                        <strong>{tune.title}</strong>
-                        <small>{tune.artist}</small>
-                      </span>
-                      {selected && <CheckIcon size={18} />}
-                    </button>
+                    <div key={tune.id} className="favorite-tune-row">
+                      <button
+                        type="button"
+                        className={`favorite-tune${selected ? ' is-selected' : ''}`}
+                        aria-pressed={selected}
+                        onClick={() => setPickerTune(tune)}
+                      >
+                        <VinylDisc coverUrl={tune.coverUrl} hue={tune.coverHue} size={40} />
+                        <span className="list-row-main">
+                          <strong>{tune.title}</strong>
+                          <small>{tune.artist}</small>
+                        </span>
+                        {selected && <CheckIcon size={18} />}
+                      </button>
+                      {tunePost && (
+                        <button
+                          type="button"
+                          className={`favorite-tune-save${saved ? ' is-saved' : ''}`}
+                          aria-pressed={saved}
+                          aria-label={saved ? `Remover ${tune.title} das salvas` : `Salvar ${tune.title}`}
+                          onClick={() => toggleSave(tunePost.id)}
+                        >
+                          <BookmarkIcon size={18} />
+                        </button>
+                      )}
+                    </div>
                   );
                 })}
               </div>
