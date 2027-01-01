@@ -30,8 +30,10 @@ import {
   PauseIcon,
   PlayIcon,
   RewindIcon,
+  MusicIcon,
   SearchIcon,
   SendIcon,
+  SirenIcon,
   TrashIcon,
 } from '../../components/icons';
 import { PlaylistCover } from '../../components/PlaylistUI';
@@ -41,19 +43,6 @@ import { UploadProgress } from '../../components/UploadProgress';
 
 function fileBaseName(file: File): string {
   return file.name.replace(/\.[^.]+$/, '').trim() || 'Sem título';
-}
-
-function audioDurationSec(dataUrl: string): Promise<number> {
-  return new Promise((resolve) => {
-    const audio = new Audio();
-    audio.preload = 'metadata';
-    audio.onloadedmetadata = () =>
-      resolve(
-        Number.isFinite(audio.duration) && audio.duration > 0 ? Math.round(audio.duration) : 180,
-      );
-    audio.onerror = () => resolve(180);
-    audio.src = dataUrl;
-  });
 }
 
 function Deck({
@@ -608,7 +597,6 @@ export default function MixerPage() {
     mixerPart: part,
     setMixerPart: setPart,
     importedTunes,
-    addImportedTune: saveImportedTune,
     playlists,
     savedPlaylistIds,
     me,
@@ -624,14 +612,10 @@ export default function MixerPage() {
   const [deckB, setDeckB] = useState<Tune | null>(null);
   const [crossfader, setCrossfader] = useState(0);
   const [echo, setEcho] = useState(0.35);
-  const [libraryTab, setLibraryTab] = useState<'mine' | 'saved' | 'foryou' | 'playlists'>('saved');
+  const [libraryTab, setLibraryTab] = useState<'saved' | 'foryou' | 'playlists'>('saved');
   const [selectedPlaylistId, setSelectedPlaylistId] = useState<string | null>(null);
   const [confirmDeletePlaylist, setConfirmDeletePlaylist] = useState(false);
   const [query, setQuery] = useState('');
-  const [pendingTune, setPendingTune] = useState<{ file: File; title: string } | null>(null);
-  const [importingTune, setImportingTune] = useState(false);
-  const importingTuneRef = useRef(false);
-  const [tuneUpload, setTuneUpload] = useState<{ percent: number; label: string } | null>(null);
 
   const visiblePlaylists = playlists.filter(
     (pl) => pl.ownerUid === me?.uid || savedPlaylistIds.has(pl.id),
@@ -642,66 +626,21 @@ export default function MixerPage() {
       : null;
 
   const library = useMemo(() => {
-    // Só tunes reais: importadas, salvas, recomendadas do feed e playlists.
-    // Tune sem arquivo (audioUrl) não entra na biblioteca.
+    // Só tunes reais: salvas, recomendadas do feed e playlists.
+    // Tune sem arquivo (audioUrl) não entra na biblioteca. Importadas
+    // antigas (de quando havia aba Minhas) continuam em Salvas.
     const source =
       libraryTab === 'playlists'
         ? (selectedPlaylist?.tunes ?? [])
-        : libraryTab === 'mine'
-          ? importedTunes
-          : libraryTab === 'saved'
-            ? savedTunes
-            : recommendedTunes;
+        : libraryTab === 'saved'
+          ? [...savedTunes, ...importedTunes]
+          : recommendedTunes;
     const unique = [...new Map(source.map((t) => [t.id, t])).values()].filter(
       (t) => t.audioUrl,
     );
     const q = normalizeSearch(query);
     return unique.filter((t) => !q || normalizeSearch(`${t.title} ${t.artist}`).includes(q));
   }, [libraryTab, selectedPlaylist, importedTunes, savedTunes, recommendedTunes, query]);
-
-  const addImportedTune = async () => {
-    if (!pendingTune || importingTuneRef.current) return;
-    importingTuneRef.current = true;
-    setImportingTune(true);
-    try {
-      // Com Firebase sobe pro Storage antes de entrar na biblioteca;
-      // (Sem capa neste fluxo.)
-      let audioUrl: string;
-      try {
-        setTuneUpload({ percent: 0, label: 'Enviando música' });
-        audioUrl = await uploadOrDataUrl(me?.uid, 'tunes', pendingTune.file, false, (percent, stage) =>
-          setTuneUpload({
-            percent,
-            label: stage === 'compress' ? 'Comprimindo música pra ficar leve' : 'Enviando música',
-          }),
-        );
-      } catch (error) {
-        showToast(error instanceof Error ? error.message : 'Não consegui enviar a tune.');
-        return;
-      }
-      const durationSec = await audioDurationSec(audioUrl);
-      const title = pendingTune.title.trim() || fileBaseName(pendingTune.file);
-      const tune: Tune = {
-        id: nextId('tune'),
-        title,
-        artist: 'Importada do celular',
-        durationSec,
-        seed: Math.floor(Math.random() * 20) + 1,
-        audioUrl,
-        coverHue: (title.length * 47) % 360,
-      };
-      saveImportedTune(tune);
-      setPendingTune(null);
-      setLibraryTab('mine');
-      showToast(`Tune “${title}” na biblioteca!`);
-    } catch {
-      showToast('Não consegui ler esse áudio. Tenta outro arquivo.');
-    } finally {
-      importingTuneRef.current = false;
-      setImportingTune(false);
-      setTuneUpload(null);
-    }
-  };
 
   const loadOnDeck = (deck: 'A' | 'B', tune: Tune) => {
     if (deck === 'A') setDeckA(tune);
@@ -720,20 +659,22 @@ export default function MixerPage() {
       <div className="segmented mixer-parts" role="tablist" aria-label="Parte do mixer">
         {(
           [
-            ['deck', 'Deck'],
-            ['sirenes', 'Sirenes'],
-            ['biblioteca', 'Biblioteca'],
+            ['deck', 'Deck', DiscIcon],
+            ['sirenes', 'Sirenes', SirenIcon],
+            ['biblioteca', 'Biblioteca', MusicIcon],
           ] as const
-        ).map(([key, label]) => (
+        ).map(([key, label, Icon]) => (
           <button
             key={key}
             type="button"
             role="tab"
             aria-selected={part === key}
+            aria-label={label}
+            title={label}
             className={part === key ? 'is-active' : ''}
             onClick={() => setPart(key)}
           >
-            {label}
+            <Icon size={22} />
           </button>
         ))}
       </div>
@@ -789,18 +730,15 @@ export default function MixerPage() {
           listLabel={
             libraryTab === 'playlists'
               ? (selectedPlaylist?.name ?? 'Playlists')
-              : libraryTab === 'mine'
-                ? 'Minhas'
-                : libraryTab === 'saved'
-                  ? 'Salvas'
-                  : 'Para você'
+              : libraryTab === 'saved'
+                ? 'Salvas'
+                : 'Para você'
           }
         />
 
         <div className="segmented library-tabs" role="tablist" aria-label="Fonte da biblioteca">
           {(
             [
-              ['mine', 'Minhas'],
               ['saved', 'Salvas'],
               ['foryou', 'Para você'],
               ['playlists', 'Playlists'],
@@ -818,53 +756,6 @@ export default function MixerPage() {
             </button>
           ))}
         </div>
-        {libraryTab === 'mine' && (
-          <div className="library-import">
-        <UploadArea
-          accept="audio/*"
-          kind="audio"
-          hint="Importar tune do celular"
-          file={pendingTune?.file ?? null}
-          onRemove={() => setPendingTune(null)}
-          onFile={(file) => setPendingTune({ file, title: fileBaseName(file) })}
-        />
-        {pendingTune && (
-          <form
-            className="form mixer-import-form"
-            onSubmit={(e) => {
-              e.preventDefault();
-              void addImportedTune();
-            }}
-          >
-            <label>
-              Título da tune
-              <input
-                value={pendingTune.title}
-                onChange={(e) => setPendingTune({ ...pendingTune, title: e.target.value })}
-                required
-                autoFocus
-              />
-            </label>
-            {tuneUpload !== null && (
-              <UploadProgress label={tuneUpload.label} percent={tuneUpload.percent} />
-            )}
-            <div className="mixer-import-actions">
-              <button type="submit" className="btn btn--primary" disabled={importingTune}>
-                {importingTune ? 'Importando…' : 'Adicionar à biblioteca'}
-              </button>
-              <button
-                type="button"
-                className="btn btn--ghost"
-                onClick={() => setPendingTune(null)}
-                disabled={importingTune}
-              >
-                Cancelar
-              </button>
-            </div>
-          </form>
-        )}
-          </div>
-        )}
 
         {libraryTab === 'playlists' && !selectedPlaylist && (
           <div className="playlist-list">
@@ -1010,11 +901,9 @@ export default function MixerPage() {
                     tuneIndex,
                     libraryTab === 'playlists'
                       ? (selectedPlaylist?.name ?? 'Playlists')
-                      : libraryTab === 'mine'
-                        ? 'Minhas'
-                        : libraryTab === 'saved'
-                          ? 'Salvas'
-                          : 'Para você',
+                      : libraryTab === 'saved'
+                        ? 'Salvas'
+                        : 'Para você',
                   );
               }}
             >
@@ -1077,11 +966,9 @@ export default function MixerPage() {
 
         {library.length === 0 && libraryTab !== 'playlists' && (
           <p className="muted">
-            {libraryTab === 'mine'
-              ? 'Nenhuma tune importada ainda. Importa uma do celular aqui em cima.'
-              : libraryTab === 'saved'
-                ? 'Nenhuma tune salva ainda. Salva uma tune do feed pra ela aparecer aqui.'
-                : 'Nada pra você ainda. Quando o pessoal postar tunes, elas aparecem aqui.'}
+            {libraryTab === 'saved'
+              ? 'Nenhuma tune salva ainda. Salva uma tune do feed pra ela aparecer aqui.'
+              : 'Nada pra você ainda. Quando o pessoal postar tunes, elas aparecem aqui.'}
           </p>
         )}
         {libraryTab === 'playlists' && selectedPlaylist && library.length === 0 && (
