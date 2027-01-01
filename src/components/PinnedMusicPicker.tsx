@@ -34,18 +34,62 @@ export function PinnedMusicPicker({
   const trackRef = useRef<HTMLDivElement | null>(null);
   const startRef = useRef(start);
   startRef.current = start;
+  const seekTimerRef = useRef<number | null>(null);
   const durationRef = useRef(duration);
   durationRef.current = duration;
 
   const stopPreview = () => {
+    if (seekTimerRef.current) window.clearTimeout(seekTimerRef.current);
     audioRef.current?.pause();
     synthRef.current?.pause();
     setPlaying(false);
   };
 
+  /** Toca a prévia a partir do início escolhido (loop só dentro do trecho). */
+  const playFrom = (from: number) => {
+    claimAudioFocus('pinned');
+    if (tune.audioUrl) {
+      const audio = audioRef.current;
+      if (!audio) return;
+      audio.ontimeupdate = () => {
+        if (audio.currentTime >= segmentEnd(startRef.current, durationRef.current)) {
+          audio.currentTime = startRef.current; // prévia em loop no trecho
+        }
+      };
+      // Seek de verdade: sem isso a prévia continuava tocando a parte antiga.
+      try {
+        audio.currentTime = from;
+      } catch {
+        /* metadata ainda carregando: o play abaixo parte do início */
+      }
+      void audio.play().catch(() => {
+        setPlaying(false);
+      });
+    } else {
+      if (!synthRef.current) synthRef.current = new SynthTunePlayer(tune.seed, durationRef.current);
+      synthRef.current.seek(from);
+      synthRef.current.play();
+    }
+    setPlaying(true);
+  };
+
+  /**
+   * Arrastou a janela: a prévia pula pro novo trecho (debounce curto pra
+   * não engasgar a cada pixel) e toca a partir dali, mesmo se estava pausada.
+   */
+  const previewAt = (from: number, immediate = false) => {
+    if (seekTimerRef.current) window.clearTimeout(seekTimerRef.current);
+    if (immediate) {
+      playFrom(from);
+      return;
+    }
+    seekTimerRef.current = window.setTimeout(() => playFrom(from), 120);
+  };
+
   // Saiu do seletor: prévia para junto.
   useEffect(
     () => () => {
+      if (seekTimerRef.current) window.clearTimeout(seekTimerRef.current);
       audioRef.current?.pause();
       synthRef.current?.pause();
     },
@@ -76,24 +120,7 @@ export function PinnedMusicPicker({
       stopPreview();
       return;
     }
-    claimAudioFocus('pinned');
-    const from = startRef.current;
-    if (tune.audioUrl) {
-      const audio = audioRef.current;
-      if (!audio) return;
-      audio.currentTime = from;
-      audio.ontimeupdate = () => {
-        if (audio.currentTime >= segmentEnd(startRef.current, durationRef.current)) {
-          audio.currentTime = startRef.current; // prévia em loop no trecho
-        }
-      };
-      void audio.play().catch(() => setPlaying(false));
-    } else {
-      if (!synthRef.current) synthRef.current = new SynthTunePlayer(tune.seed, duration);
-      synthRef.current.seek(from);
-      synthRef.current.play();
-    }
-    setPlaying(true);
+    playFrom(startRef.current);
   };
 
   // Tune sintetizada: volta pro início do trecho ao passar do fim.
@@ -115,7 +142,9 @@ export function PinnedMusicPicker({
     const rect = track.getBoundingClientRect();
     const ratio = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
     // O toque marca o centro da janela de 30s.
-    setStart(clampSegmentStart(ratio * duration - PINNED_SEGMENT_SEC / 2, duration));
+    const next = clampSegmentStart(ratio * duration - PINNED_SEGMENT_SEC / 2, duration);
+    setStart(next);
+    previewAt(next); // toca a partir do trecho escolhido, não da parte antiga
   };
 
   const end = segmentEnd(start, duration);
@@ -163,9 +192,15 @@ export function PinnedMusicPicker({
         onPointerMove={(e) => {
           if (e.buttons > 0) moveToClientX(e.clientX);
         }}
+        onPointerUp={() => previewAt(startRef.current, true)}
         onKeyDown={(e) => {
-          if (e.key === 'ArrowLeft') setStart((s) => clampSegmentStart(s - 5, duration));
-          if (e.key === 'ArrowRight') setStart((s) => clampSegmentStart(s + 5, duration));
+          if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+          const next = clampSegmentStart(
+            startRef.current + (e.key === 'ArrowLeft' ? -5 : 5),
+            duration,
+          );
+          setStart(next);
+          previewAt(next, true);
         }}
       >
         <div className="pinned-picker-bars" aria-hidden="true">

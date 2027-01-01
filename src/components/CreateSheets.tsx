@@ -8,6 +8,10 @@ import { Sheet } from './Sheet';
 import { UploadArea } from './UploadArea';
 import { UploadProgress } from './UploadProgress';
 import { uploadMedia } from '../lib/upload';
+import { embeddedCoverFile } from '../lib/audioCover';
+import { formatTime } from '../lib/format';
+import { VinylDisc } from './VinylDisc';
+import { ImageIcon, PlayIcon } from './icons';
 
 /** Mídia sobe pelo Cloudinary. */
 const uploadFile = uploadMedia;
@@ -107,8 +111,11 @@ export function CreateSheets() {
   ): Promise<string> => {
     setUpload({ label, percent: 0 });
     try {
-      return await uploadFile(me!.uid, folder, file, compress, (percent) =>
-        setUpload({ label, percent }),
+      return await uploadFile(me!.uid, folder, file, compress, (percent, stage) =>
+        setUpload({
+          label: stage === 'compress' ? 'Comprimindo música pra ficar leve' : label,
+          percent,
+        }),
       );
     } finally {
       setUpload(null);
@@ -141,9 +148,15 @@ export function CreateSheets() {
   const [tuneTitle, setTuneTitle] = useState('');
   const [tuneCaption, setTuneCaption] = useState('');
   const [tuneFile, setTuneFile] = useState<File | null>(null);
-  const [tuneCover, setTuneCover] = useState<{ name: string; url: string; size: number } | null>(
-    null,
-  );
+  // Capa local (embutida no arquivo ou escolhida no preview): sobe ao postar.
+  const [tuneCover, setTuneCover] = useState<{ file: File; url: string } | null>(null);
+  const [tuneDuration, setTuneDuration] = useState(0);
+  const tuneCoverInputRef = useRef<HTMLInputElement | null>(null);
+  const setCoverFile = (file: File | null) =>
+    setTuneCover((prev) => {
+      if (prev) URL.revokeObjectURL(prev.url);
+      return file ? { file, url: URL.createObjectURL(file) } : null;
+    });
   // flyer
   const [flyerTitle, setFlyerTitle] = useState('');
   const [flyerDate, setFlyerDate] = useState(nextSaturdayValue);
@@ -491,6 +504,9 @@ export function CreateSheets() {
               const audioUrl = tuneFile
                 ? await uploadWithProgress('Enviando música', 'tunes', tuneFile)
                 : undefined;
+              const coverUrl = tuneCover
+                ? await uploadWithProgress('Enviando capa', 'photos', tuneCover.file, true)
+                : undefined;
               addPost({
                 id: nextId('post'),
                 authorUid: me.uid,
@@ -501,11 +517,11 @@ export function CreateSheets() {
                   title: tuneTitle.trim() || 'Tune sem título',
                   // Sem campo de artista: quem postou assina a tune no card/biblioteca.
                   artist: me.name,
-                  durationSec: 200,
+                  durationSec: Math.round(tuneDuration) || 200,
                   seed: Math.floor(Math.random() * 20) + 1,
                   audioUrl,
                   coverHue: me.bannerHue,
-                  coverUrl: tuneCover?.url,
+                  coverUrl,
                 },
                 coletivoId: createColetivoId || undefined,
                 createdLabel: 'agora',
@@ -519,7 +535,8 @@ export function CreateSheets() {
               setTuneTitle('');
               setTuneCaption('');
               setTuneFile(null);
-              setTuneCover(null);
+              setCoverFile(null);
+              setTuneDuration(0);
               close();
               showToast(createColetivoId ? 'Tune publicada no coletivo!' : 'Tune publicada no seu perfil!');
               } catch (error) {
@@ -531,36 +548,36 @@ export function CreateSheets() {
               }
             }}
           >
-            <div className="tune-uploads">
-              <div className="upload-field">
-                <span>Capa do disco</span>
-                <UploadArea
-                  accept="image/*"
-                  kind="image"
-                  hint="Enviar capa"
-                  file={tuneCover}
-                  previewUrl={tuneCover?.url}
-                  onRemove={() => setTuneCover(null)}
-                  onFile={async (file) => {
-                    const url = await uploadOrToast('Enviando capa', 'photos', file, true);
-                    if (url) setTuneCover({ name: file.name, url, size: file.size });
-                  }}
-                />
-              </div>
-              <div className="upload-field">
-                <span>Arquivo da música</span>
-                <UploadArea
-                  accept="audio/*"
-                  kind="audio"
-                  hint="Enviar música"
-                  file={tuneFile}
-                  onRemove={() => setTuneFile(null)}
-                  onFile={(file) => {
-                    setTuneFile(file);
-                    if (!tuneTitle) setTuneTitle(file.name.replace(/\.\w+$/, ''));
-                  }}
-                />
-              </div>
+            <div className="upload-field">
+              <span>Arquivo da música</span>
+              <UploadArea
+                accept="audio/*,.mp3,.wav,.flac,.m4a,.ogg,.aac"
+                kind="audio"
+                hint="Importar música"
+                file={tuneFile}
+                onRemove={() => {
+                  setTuneFile(null);
+                  setCoverFile(null);
+                  setTuneDuration(0);
+                }}
+                onFile={async (file) => {
+                  setTuneFile(file);
+                  setCoverFile(null);
+                  setTuneDuration(0);
+                  const probe = new Audio(URL.createObjectURL(file));
+                  probe.preload = 'metadata';
+                  probe.onloadedmetadata = () => {
+                    if (Number.isFinite(probe.duration)) setTuneDuration(probe.duration);
+                    URL.revokeObjectURL(probe.src);
+                  };
+                  // Capa/título que já vêm dentro do arquivo (ID3/FLAC).
+                  const embedded = await embeddedCoverFile(file);
+                  if (embedded.cover) setCoverFile(embedded.cover);
+                  if (!tuneTitle) {
+                    setTuneTitle(embedded.title || file.name.replace(/\.\w+$/, ''));
+                  }
+                }}
+              />
             </div>
             <label>
               Nome da tune
@@ -575,6 +592,52 @@ export function CreateSheets() {
                 placeholder="Conta como foi essa pedrada…"
               />
             </label>
+            {tuneFile && (
+              <div className="tune-preview" aria-label="Prévia do post">
+                <button
+                  type="button"
+                  className={`tune-preview-cover${tuneCover ? ' has-cover' : ''}`}
+                  onClick={() => tuneCoverInputRef.current?.click()}
+                  aria-label={tuneCover ? 'Trocar capa do disco' : 'Adicionar capa do disco'}
+                >
+                  {tuneCover ? (
+                    <VinylDisc coverUrl={tuneCover.url} hue={me.bannerHue} size={72} />
+                  ) : (
+                    <>
+                      <ImageIcon size={22} />
+                      <span>Adicionar capa</span>
+                    </>
+                  )}
+                </button>
+                <div className="tune-preview-main">
+                  <strong>{tuneTitle.trim() || 'Tune sem título'}</strong>
+                  <small>{me.name}</small>
+                  <div className="tune-preview-bar" aria-hidden="true">
+                    <span />
+                  </div>
+                  <div className="tune-preview-times" aria-hidden="true">
+                    <span className="tune-preview-play">
+                      <PlayIcon size={13} />
+                    </span>
+                    <span>
+                      0:00{tuneDuration ? ` / ${formatTime(tuneDuration)}` : ''}
+                    </span>
+                  </div>
+                  {tuneCaption.trim() && <p>{tuneCaption.trim()}</p>}
+                </div>
+                <input
+                  ref={tuneCoverInputRef}
+                  type="file"
+                  accept="image/*"
+                  hidden
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (file) setCoverFile(file);
+                    e.target.value = '';
+                  }}
+                />
+              </div>
+            )}
             {upload && <UploadProgress label={upload.label} percent={upload.percent} />}
             <button
               type="submit"
