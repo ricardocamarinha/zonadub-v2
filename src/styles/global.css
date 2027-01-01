@@ -897,6 +897,87 @@ button.list-row:hover,
 .tune-uploads .upload-area-hint {
   font-size: 0.82rem;
 }
+
+/* Prévia do post da tune, acima do botão Postar (capa clicável) */
+.tune-preview {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--surface);
+}
+.tune-preview-cover {
+  flex: none;
+  width: 84px;
+  height: 84px;
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: 4px;
+  padding: 6px;
+  border: 1.5px dashed color-mix(in srgb, var(--green) 65%, var(--border));
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--green) 6%, var(--surface));
+  color: var(--muted);
+  font-size: 0.72rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.tune-preview-cover.has-cover {
+  border-style: solid;
+  border-color: var(--border);
+  background: transparent;
+}
+.tune-preview-main {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+.tune-preview-main strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tune-preview-main small,
+.tune-preview-times {
+  color: var(--muted);
+}
+.tune-preview-main p {
+  margin: 4px 0 0;
+  font-size: 0.9rem;
+}
+.tune-preview-bar {
+  height: 4px;
+  margin-top: 8px;
+  border-radius: 999px;
+  background: var(--border);
+  overflow: hidden;
+}
+.tune-preview-bar span {
+  display: block;
+  width: 0;
+  height: 100%;
+}
+.tune-preview-times {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+  font-size: 0.8rem;
+}
+.tune-preview-play {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--yellow, #f5c518);
+  color: #111;
+}
+
 /* Criar coletivo: banner com prévia larga, no formato do topo do grupo */
 .banner-upload .upload-area {
   min-height: 128px;
