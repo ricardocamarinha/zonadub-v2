@@ -62,6 +62,7 @@ export default function MapPage() {
     theme,
     locationSharing,
     setLocationSharing,
+    setPublishing,
   } = useApp();
   const mapRef = useRef<L.Map | null>(null);
   const markersRef = useRef<Map<string, L.Marker>>(new Map());
@@ -358,10 +359,15 @@ export default function MapPage() {
       let photoUrl = venuePhoto;
       if (venuePhotoFile) {
         try {
-          photoUrl = await uploadOrDataUrl(me?.uid, 'photos', venuePhotoFile, true);
+          setPublishing({ label: 'Enviando foto do local', percent: 0 });
+          photoUrl = await uploadOrDataUrl(me?.uid, 'photos', venuePhotoFile, true, (percent) =>
+            setPublishing({ label: 'Enviando foto do local', percent }),
+          );
         } catch {
           showToast('Não consegui enviar a foto do local. Tenta de novo.');
           return;
+        } finally {
+          setPublishing(null);
         }
       }
       const venue: Venue = {
