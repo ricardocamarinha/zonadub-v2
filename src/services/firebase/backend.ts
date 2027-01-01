@@ -31,7 +31,6 @@ import type {
   NotificationKind,
   Playlist,
   Post,
-  Tune,
   UserProfile,
   Venue,
 } from '../../types';
@@ -42,7 +41,7 @@ import type {
  *
  * Modelo (regras em firestore.rules):
  * - users/{uid} perfil + subcoleções following/followers/followRequests/likes/
- *   reposts/saves/savedPlaylists/blocked/hiddenFrom/importedTunes/customSirens/
+ *   reposts/saves/savedPlaylists/blocked/hiddenFrom/customSirens/
  *   notifications/meta
  * - posts/{id} + comments/{id}; coletivos/{id}; conversations/{id}+messages/{id}
  * - flyers, venues, playlists, presence, statsEvents
@@ -83,7 +82,6 @@ export interface BackendState {
   hiddenFrom: Set<string>;
   playlists: Playlist[];
   savedPlaylistIds: Set<string>;
-  importedTunes: Tune[];
   customSirens: CustomSiren[];
 }
 
@@ -115,8 +113,7 @@ export function sanitize<T>(value: T): T {
   if (
     value &&
     typeof value === 'object' &&
-    (Object.getPrototypeOf(value) === Object.prototype ||
-      Object.getPrototypeOf(value) === null)
+    (Object.getPrototypeOf(value) === Object.prototype || Object.getPrototypeOf(value) === null)
   ) {
     const out: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
@@ -193,7 +190,6 @@ export function subscribeBackend(
     hiddenFrom: new Set(),
     playlists: [],
     savedPlaylistIds: new Set(),
-    importedTunes: [],
     customSirens: [],
   };
   let rawPosts: (Omit<Post, 'comments' | 'likedByMe' | 'repostedByMe' | 'savedByMe'> & {
@@ -217,12 +213,23 @@ export function subscribeBackend(
 
   const loadedKeys = new Set<string>();
   const requiredKeys = meUid
-    ? ['users', 'posts', 'coletivos', 'flyers', 'following', 'followRequested',
-       'likes', 'reposts', 'saves', 'blocked', 'hiddenFrom']
+    ? [
+        'users',
+        'posts',
+        'coletivos',
+        'flyers',
+        'following',
+        'followRequested',
+        'likes',
+        'reposts',
+        'saves',
+        'blocked',
+        'hiddenFrom',
+      ]
     : ['users', 'posts', 'coletivos', 'flyers'];
 
   // Não-essenciais para a primeira tela (playlists, presença, notificações,
-  // tunes/sirenes importadas, conversas) só assinam depois que o essencial
+  // sirenes importadas, conversas) só assinam depois que o essencial
   // carregou (ou em 1,5s, o que vier primeiro): abertura mais leve sem
   // piscar estado errado do que a Home mostra.
   let cancelled = false;
@@ -321,24 +328,32 @@ export function subscribeBackend(
 
   const watchLater: typeof watch = (q, handler, key) => defer(() => watch(q, handler, key));
 
-  watch(collection(firestore, 'users'), (snap) => {
-    state.usersLoaded = true;
-    state.users = Object.fromEntries(
-      snap.docs.map((d) => [d.id, { uid: d.id, ...(d.data() as Omit<UserProfile, 'uid'>) }]),
-    );
-  }, 'users');
-  watch(query(collection(firestore, 'posts'), orderBy('createdAt', 'desc'), limit(200)), (snap) => {
-    rawPosts = snap.docs.map((d) => {
-      const data = d.data();
-      const createdMs = millis(data);
-      return {
-        ...(data as Omit<Post, 'id' | 'comments' | 'likedByMe' | 'repostedByMe' | 'savedByMe'>),
-        id: d.id,
-        createdMs,
-        createdLabel: timeLabelFromMillis(createdMs),
-      };
-    });
-  }, 'posts');
+  watch(
+    collection(firestore, 'users'),
+    (snap) => {
+      state.usersLoaded = true;
+      state.users = Object.fromEntries(
+        snap.docs.map((d) => [d.id, { uid: d.id, ...(d.data() as Omit<UserProfile, 'uid'>) }]),
+      );
+    },
+    'users',
+  );
+  watch(
+    query(collection(firestore, 'posts'), orderBy('createdAt', 'desc'), limit(200)),
+    (snap) => {
+      rawPosts = snap.docs.map((d) => {
+        const data = d.data();
+        const createdMs = millis(data);
+        return {
+          ...(data as Omit<Post, 'id' | 'comments' | 'likedByMe' | 'repostedByMe' | 'savedByMe'>),
+          id: d.id,
+          createdMs,
+          createdLabel: timeLabelFromMillis(createdMs),
+        };
+      });
+    },
+    'posts',
+  );
   watch(query(collectionGroup(firestore, 'comments'), orderBy('createdAt', 'asc')), (snap) => {
     commentsByPost = new Map();
     for (const d of snap.docs) {
@@ -359,30 +374,35 @@ export function subscribeBackend(
   watch(collection(firestore, 'venues'), (snap) => {
     state.venues = snap.docs.map((d) => ({ ...(d.data() as Omit<Venue, 'id'>), id: d.id }));
   });
-  watch(query(collection(firestore, 'coletivos'), orderBy('createdAt', 'desc')), (snap) => {
-    rawColetivos = snap.docs.map((d) => ({
-      ...(d.data() as Omit<Coletivo, 'id' | 'onlineUids' | 'joinedByMe' | 'requestedByMe'>),
-      id: d.id,
-      memberUids: (d.data().memberUids as string[]) ?? [],
-    }));
-  }, 'coletivos');
+  watch(
+    query(collection(firestore, 'coletivos'), orderBy('createdAt', 'desc')),
+    (snap) => {
+      rawColetivos = snap.docs.map((d) => ({
+        ...(d.data() as Omit<Coletivo, 'id' | 'onlineUids' | 'joinedByMe' | 'requestedByMe'>),
+        id: d.id,
+        memberUids: (d.data().memberUids as string[]) ?? [],
+      }));
+    },
+    'coletivos',
+  );
   watchLater(collection(firestore, 'playlists'), (snap) => {
     state.playlists = snap.docs.map((d) => ({ ...(d.data() as Omit<Playlist, 'id'>), id: d.id }));
   });
-  if (meUid) watchLater(query(collection(firestore, 'presence'), where('online', '==', true)), (snap) => {
-    // lastSeen ausente = heartbeat acabou de ser escrito e o servidor ainda
-    // não confirmou (serverTimestamp pendente): é presença fresca, não
-    // ausência — tratar como 0 fazia a bolinha piscar a cada heartbeat.
-    const cutoff = Date.now() - 150_000;
-    onlineUids = new Set(
-      snap.docs
-        .filter((d) => {
-          const seen = millis(d.data(), 'lastSeen');
-          return seen === undefined || seen > cutoff;
-        })
-        .map((d) => d.id),
-    );
-  });
+  if (meUid)
+    watchLater(query(collection(firestore, 'presence'), where('online', '==', true)), (snap) => {
+      // lastSeen ausente = heartbeat acabou de ser escrito e o servidor ainda
+      // não confirmou (serverTimestamp pendente): é presença fresca, não
+      // ausência — tratar como 0 fazia a bolinha piscar a cada heartbeat.
+      const cutoff = Date.now() - 150_000;
+      onlineUids = new Set(
+        snap.docs
+          .filter((d) => {
+            const seen = millis(d.data(), 'lastSeen');
+            return seen === undefined || seen > cutoff;
+          })
+          .map((d) => d.id),
+      );
+    });
 
   if (meUid) {
     const mine = (name: string) => collection(firestore, 'users', meUid, name);
@@ -404,17 +424,29 @@ export function subscribeBackend(
       'followRequested',
     );
     watchLater(query(mine('notifications'), orderBy('createdAt', 'desc'), limit(100)), (snap) => {
-      state.notifications = snap.docs.map((d) => {
-        const data = d.data();
-        return {
-          ...(data as Omit<AppNotification, 'id' | 'timeLabel'>),
-          id: d.id,
-          timeLabel: timeLabelFromMillis(millis(data)),
-        };
-      });
+      state.notifications = snap.docs
+        // Notificações antigas de mensagem não aparecem no sino.
+        .filter((d) => d.data().kind !== 'message')
+        .map((d) => {
+          const data = d.data();
+          return {
+            ...(data as Omit<AppNotification, 'id' | 'timeLabel'>),
+            id: d.id,
+            timeLabel: timeLabelFromMillis(millis(data)),
+          };
+        });
     });
-    watchLater(query(mine('importedTunes'), orderBy('createdAt', 'desc')), (snap) => {
-      state.importedTunes = snap.docs.map((d) => ({ ...(d.data() as Omit<Tune, 'id'>), id: d.id }));
+    // Limpeza: tunes importadas do celular (antiga aba Minhas) saíram de
+    // Salvas de vez — apaga os registros próprios uma vez ao entrar.
+    // Tunes postadas/salvas do feed não são tocadas.
+    defer(() => {
+      void bestEffort(async () => {
+        const snap = await getDocs(mine('importedTunes'));
+        if (snap.empty) return;
+        const batch = writeBatch(firestore);
+        snap.docs.forEach((d) => batch.delete(d.ref));
+        await batch.commit();
+      });
     });
     watchLater(query(mine('customSirens'), orderBy('createdAt', 'desc')), (snap) => {
       state.customSirens = snap.docs.map((d) => ({
@@ -526,7 +558,7 @@ export async function notify(
   const firestore = requireDb();
   await bestEffort(() =>
     addDoc(
-    collection(firestore, 'users', recipientUid, 'notifications'),
+      collection(firestore, 'users', recipientUid, 'notifications'),
       sanitize({ kind, text, read: false, actorUid, ...extra, createdAt: serverTimestamp() }),
     ),
   );
@@ -974,10 +1006,9 @@ export async function sendMessageDoc(
     { merge: true },
   );
   await batch.commit();
-  // Notificação é best-effort e não segura a entrega da mensagem.
-  void notify(otherUid, meUid, 'message', `${myName} te mandou uma mensagem`, {
-    conversationId: convId,
-  });
+  // Mensagem NÃO gera notificação no sino: o aviso é a bolinha de não
+  // lidas em Mensagens/Coletivos. (myName fica na assinatura p/ compat.)
+  void myName;
 }
 
 export async function markConversationReadDoc(meUid: string, convId: string): Promise<void> {
@@ -1005,15 +1036,6 @@ export async function adjustCredits(uid: string, delta: 10 | -10): Promise<boole
 }
 
 /* ---------------- mixer importados ---------------- */
-
-export async function saveImportedTune(uid: string, tune: Tune): Promise<void> {
-  const firestore = requireDb();
-  const { id, ...rest } = tune;
-  await setDoc(doc(firestore, 'users', uid, 'importedTunes', id), {
-    ...sanitize(rest),
-    createdAt: serverTimestamp(),
-  });
-}
 
 export async function saveCustomSiren(uid: string, siren: CustomSiren): Promise<void> {
   const firestore = requireDb();
