@@ -149,6 +149,10 @@ export function App() {
       <Header />
       <LibraryPlayerBar />
       <main className="app-main">
+        <div
+          key={profileUid ? `profile-${profileUid}` : tab}
+          className="page-transition"
+        >
         {loading ? (
           <Skeleton />
         ) : profileUid ? (
@@ -174,6 +178,7 @@ export function App() {
             <ProfilePage />
           </Suspense>
         )}
+        </div>
       </main>
       <BottomNav />
       <LazySheet open={notificationsOpen} component={NotificationsPanel} />

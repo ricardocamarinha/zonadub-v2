@@ -65,6 +65,7 @@ interface AppStore {
   flyers: Flyer[];
   venues: Venue[];
   coletivos: Coletivo[];
+  onlineUids: Set<string>;
   conversations: Conversation[];
   notifications: AppNotification[];
   unreadNotifications: number;
@@ -211,6 +212,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [flyers, setFlyers] = useState<Flyer[]>([]);
   const [venues, setVenues] = useState<Venue[]>([]);
   const [coletivos, setColetivos] = useState<Coletivo[]>([]);
+  const [onlineUids, setOnlineUids] = useState<Set<string>>(new Set());
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
   const [following, setFollowing] = useState<Set<string>>(new Set());
@@ -358,6 +360,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
               setFlyers(state.flyers);
               setVenues(state.venues);
               setColetivos(state.coletivos);
+              setOnlineUids(state.onlineUids);
               setConversations(state.conversations);
               setNotifications(state.notifications);
               setFollowing(state.following);
@@ -482,6 +485,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       flyers,
       venues,
       coletivos,
+      onlineUids,
       conversations,
       notifications,
       unreadNotifications: notifications.filter((n) => !n.read).length,
@@ -1275,6 +1279,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       flyers,
       venues,
       coletivos,
+      onlineUids,
       conversations,
       notifications,
       following,
