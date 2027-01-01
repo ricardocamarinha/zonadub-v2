@@ -6,7 +6,6 @@ import {
   BookmarkIcon,
   GridIcon,
   RepostIcon,
-  CameraIcon,
   ChartIcon,
   CheckIcon,
   ChevronLeftIcon,
@@ -29,12 +28,12 @@ import {
 import { CreateBar } from '../../components/CreateBar';
 import { PhotoCameraButton, PhotoEditorSheet } from '../../components/PhotoEditor';
 import { PostCard } from '../../components/PostCard';
-import { UploadArea, type UploadedFileInfo } from '../../components/UploadArea';
 import { VinylDisc } from '../../components/VinylDisc';
 import { SynthTunePlayer, claimAudioFocus, registerAudioFocus } from '../../lib/audio';
 import { isFirebaseConfigured } from '../../services/firebase/env';
 import { formatCount } from '../../lib/format';
-import { readAsDataUrl, uploadMedia, uploadOrDataUrl } from '../../lib/upload';
+import { readAsDataUrl, uploadOrDataUrl } from '../../lib/upload';
+import { lightAudioUrl, lightImageUrl } from '../../lib/media';
 import type { UserProfile } from '../../types';
 import '../../styles/area-profile.css';
 
@@ -395,8 +394,7 @@ export function ProfilePage({ viewingUid }: { viewingUid?: string }) {
     venues,
     goToVenue,
     showToast,
-    savedTunes,
-    likedTunes,
+    recommendedTunes,
     onlineUids,
   } = useApp();
   const [view, setView] = useState<ProfileView>('main');
@@ -406,8 +404,7 @@ export function ProfilePage({ viewingUid }: { viewingUid?: string }) {
   const [photoSheet, setPhotoSheet] = useState<'photoUrl' | 'bannerUrl' | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [confirmBlock, setConfirmBlock] = useState(false);
-  // Música fixada: arquivo enviado nesta sessão e estado do player da pílula.
-  const [pinnedFile, setPinnedFile] = useState<UploadedFileInfo | null>(null);
+  // Estado do player da música fixada.
   // Prévia local de foto/capa enquanto o upload pro Storage não termina:
   // data URL nunca vai pro updateMe (que persiste no Firestore).
   const [mediaPreview, setMediaPreview] = useState<{ photoUrl?: string; bannerUrl?: string }>({});
@@ -539,10 +536,8 @@ export function ProfilePage({ viewingUid }: { viewingUid?: string }) {
   const effectivePhotoUrl = (isMe ? mediaPreview.photoUrl : undefined) ?? user.photoUrl;
   const effectiveBannerUrl = (isMe ? mediaPreview.bannerUrl : undefined) ?? user.bannerUrl;
 
-  // Favoritas = tunes salvas + curtidas, sem repetir, salvas primeiro.
-  const favoriteTunes = [...savedTunes, ...likedTunes].filter(
-    (tune, i, all) => all.findIndex((t) => t.id === tune.id) === i,
-  );
+  // "Para você": mesma lista da Biblioteca — toda tune postada entra.
+  const paraVoceTunes = recommendedTunes;
 
   // A pílula toca quando há áudio: arquivo enviado ou tune favoritada.
   const pinnedTune = user.pinnedMusic?.tuneId
@@ -559,8 +554,17 @@ export function ProfilePage({ viewingUid }: { viewingUid?: string }) {
     claimAudioFocus('pinned');
     if (pinned.audioUrl) {
       if (!pinnedAudioRef.current) {
-        pinnedAudioRef.current = new Audio(pinned.audioUrl);
-        pinnedAudioRef.current.onended = () => setPinnedPlaying(false);
+        const audio = new Audio();
+        audio.preload = 'none';
+        audio.src = lightAudioUrl(pinned.audioUrl) ?? pinned.audioUrl;
+        audio.onerror = () => {
+          if (pinned.audioUrl && audio.src !== pinned.audioUrl) {
+            audio.src = pinned.audioUrl;
+            void audio.play().catch(() => setPinnedPlaying(false));
+          }
+        };
+        audio.onended = () => setPinnedPlaying(false);
+        pinnedAudioRef.current = audio;
       }
       void pinnedAudioRef.current.play();
       setPinnedPlaying(true);
@@ -654,79 +658,6 @@ export function ProfilePage({ viewingUid }: { viewingUid?: string }) {
             showToast('Perfil atualizado!');
           }}
         >
-          <div className="edit-media">
-            <span className="edit-media-label">Capa</span>
-            <div className="edit-banner-wrap">
-              <div
-                className="edit-banner-preview is-editable"
-                role="button"
-                tabIndex={0}
-                aria-label="Alterar capa do perfil"
-                onClick={() => setPhotoSheet('bannerUrl')}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault();
-                    setPhotoSheet('bannerUrl');
-                  }
-                }}
-                style={{
-                  backgroundImage: effectiveBannerUrl
-                    ? `url(${effectiveBannerUrl})`
-                    : `linear-gradient(140deg, hsl(${user.bannerHue} 60% 34%), hsl(${(user.bannerHue + 80) % 360} 65% 18%))`,
-                }}
-              />
-              <PhotoCameraButton
-                label="Alterar capa do perfil"
-                onClick={() => setPhotoSheet('bannerUrl')}
-              />
-            </div>
-            <div className="edit-media-actions">
-              <button
-                type="button"
-                className="btn btn--ghost btn--small"
-                onClick={() => setPhotoSheet('bannerUrl')}
-              >
-                <CameraIcon size={16} /> Alterar capa
-              </button>
-            </div>
-          </div>
-          <label>
-            Cor da capa (sem foto)
-            <input
-              type="range"
-              min={0}
-              max={360}
-              value={user.bannerHue}
-              onChange={(e) => updateMe({ bannerHue: Number(e.target.value) })}
-            />
-          </label>
-          <div className="edit-media">
-            <span className="edit-media-label">Foto de perfil</span>
-            <div className="edit-media-actions">
-              <span className="photo-edit-wrap">
-                <Avatar
-                  name={user.name}
-                  hue={user.bannerHue}
-                  photoUrl={effectivePhotoUrl || undefined}
-                  size={52}
-                  onClick={() => setPhotoSheet('photoUrl')}
-                  label="Alterar foto de perfil"
-                />
-                <PhotoCameraButton
-                  small
-                  label="Alterar foto de perfil"
-                  onClick={() => setPhotoSheet('photoUrl')}
-                />
-              </span>
-              <button
-                type="button"
-                className="btn btn--ghost btn--small"
-                onClick={() => setPhotoSheet('photoUrl')}
-              >
-                <CameraIcon size={16} /> Alterar foto
-              </button>
-            </div>
-          </div>
           <label>
             Nome
             <input value={user.name} onChange={(e) => updateMe({ name: e.target.value })} />
@@ -762,82 +693,15 @@ export function ProfilePage({ viewingUid }: { viewingUid?: string }) {
           </label>
           <div className="pinned-music-edit">
             <span className="edit-media-label">Música fixada</span>
-            <UploadArea
-              accept="audio/*"
-              kind="audio"
-              hint="Música do celular"
-              file={
-                pinnedFile ??
-                (user.pinnedMusic?.fileName
-                  ? { name: user.pinnedMusic.fileName, size: user.pinnedMusic.fileSize }
-                  : null)
-              }
-              onFile={async (file) => {
-                setPinnedFile({ name: file.name, size: file.size, type: file.type });
-                try {
-                  // Sobe a mídia (Cloudinary) e salva a URL.
-                  const audioUrl = await uploadMedia(user.uid, 'tunes', file);
-                  updateMe({
-                    pinnedMusic: {
-                      title: file.name.replace(/\.\w+$/, ''),
-                      artist: user.pinnedMusic?.artist ?? '',
-                      audioUrl,
-                      fileName: file.name,
-                      fileSize: file.size,
-                    },
-                  });
-                  showToast('Música fixada atualizada!');
-                } catch {
-                  setPinnedFile(null);
-                  showToast('Não consegui enviar a música. Tenta de novo.');
-                }
-              }}
-              onRemove={() => {
-                setPinnedFile(null);
-                updateMe({ pinnedMusic: undefined });
-              }}
-            />
-            <div className="form-row">
-              <label>
-                Título da música
-                <input
-                  value={user.pinnedMusic?.title ?? ''}
-                  onChange={(e) =>
-                    updateMe({
-                      pinnedMusic: {
-                        ...user.pinnedMusic,
-                        title: e.target.value,
-                        artist: user.pinnedMusic?.artist ?? '',
-                      },
-                    })
-                  }
-                />
-              </label>
-              <label>
-                Artista
-                <input
-                  value={user.pinnedMusic?.artist ?? ''}
-                  onChange={(e) =>
-                    updateMe({
-                      pinnedMusic: {
-                        ...user.pinnedMusic,
-                        title: user.pinnedMusic?.title ?? '',
-                        artist: e.target.value,
-                      },
-                    })
-                  }
-                />
-              </label>
-            </div>
-            <span className="edit-media-label">Ou escolha das suas favoritas</span>
-            {favoriteTunes.length === 0 ? (
+            <span className="edit-media-label">Para você</span>
+            {paraVoceTunes.length === 0 ? (
               <p className="muted">
-                Você ainda não favoritou nenhuma tune. Salve ou curta uma tune no feed pra ela
-                aparecer aqui.
+                Nenhuma tune postada ainda. Quando alguém postar uma tune, ela aparece aqui pra
+                você fixar no perfil.
               </p>
             ) : (
               <div className="favorite-tunes">
-                {favoriteTunes.map((tune) => {
+                {paraVoceTunes.map((tune) => {
                   const selected = user.pinnedMusic?.tuneId === tune.id;
                   return (
                     <button
@@ -846,7 +710,6 @@ export function ProfilePage({ viewingUid }: { viewingUid?: string }) {
                       className={`favorite-tune${selected ? ' is-selected' : ''}`}
                       aria-pressed={selected}
                       onClick={() => {
-                        setPinnedFile(null);
                         updateMe({
                           pinnedMusic: {
                             title: tune.title,
@@ -876,7 +739,6 @@ export function ProfilePage({ viewingUid }: { viewingUid?: string }) {
                 type="button"
                 className="btn btn--ghost btn--small btn--danger-ghost pinned-music-remove"
                 onClick={() => {
-                  setPinnedFile(null);
                   updateMe({ pinnedMusic: undefined });
                   showToast('Música fixada removida');
                 }}
@@ -889,7 +751,6 @@ export function ProfilePage({ viewingUid }: { viewingUid?: string }) {
             Salvar
           </button>
         </form>
-        {photoSheetEl}
       </div>
     );
   }
@@ -1027,7 +888,7 @@ export function ProfilePage({ viewingUid }: { viewingUid?: string }) {
   return (
     <div className="page page--profile">
       <div
-        className={`profile-banner${effectiveBannerUrl ? ' has-photo' : ''}${isMe ? ' is-editable' : ''}`}
+        className={`profile-banner${effectiveBannerUrl ? ' has-photo' : ' is-default'}${isMe ? ' is-editable' : ''}`}
         role={isMe ? 'button' : undefined}
         tabIndex={isMe ? 0 : undefined}
         aria-label={isMe ? 'Alterar capa do perfil' : undefined}
@@ -1042,11 +903,11 @@ export function ProfilePage({ viewingUid }: { viewingUid?: string }) {
               }
             : undefined
         }
-        style={{
-          backgroundImage: effectiveBannerUrl
-            ? `url(${effectiveBannerUrl})`
-            : `linear-gradient(140deg, hsl(${user.bannerHue} 60% 34%), hsl(${(user.bannerHue + 80) % 360} 65% 18%))`,
-        }}
+        style={
+          effectiveBannerUrl
+            ? { backgroundImage: `url(${lightImageUrl(effectiveBannerUrl, 1200)})` }
+            : undefined
+        }
       >
         {viewingUid && (
           <button
