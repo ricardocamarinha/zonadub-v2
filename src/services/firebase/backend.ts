@@ -5,6 +5,7 @@ import {
   collection,
   collectionGroup,
   deleteDoc,
+  deleteField,
   doc,
   getDocs,
   increment,
@@ -152,7 +153,7 @@ export function subscribeBackend(
   let myLikes = new Set<string>();
   let myReposts = new Set<string>();
   let mySaves = new Set<string>();
-  let rawColetivos: Omit<Coletivo, 'onlineUids' | 'joinedByMe'>[] = [];
+  let rawColetivos: Omit<Coletivo, 'onlineUids' | 'joinedByMe' | 'requestedByMe'>[] = [];
   let onlineUids = new Set<string>();
   let rawConversations: {
     id: string;
@@ -175,14 +176,21 @@ export function subscribeBackend(
       .filter((p) => {
         // Perfil privado: post do feed só para quem segue (regras não filtram
         // leitura pública sem custo; a privacidade é aplicada aqui no cliente).
+        // Coletivo privado: post só para membros (vale feed e busca).
+        if (p.coletivoId) {
+          const coletivo = rawColetivos.find((c) => c.id === p.coletivoId);
+          if (coletivo?.isPrivate && !(meUid && coletivo.memberUids.includes(meUid))) return false;
+          return true;
+        }
         const author = state.users[p.authorUid];
-        if (!author?.isPrivate || p.coletivoId) return true;
+        if (!author?.isPrivate) return true;
         return p.authorUid === meUid || state.following.has(p.authorUid);
       });
     state.coletivos = rawColetivos.map((c) => ({
       ...c,
       onlineUids: c.memberUids.filter((uid) => onlineUids.has(uid)),
       joinedByMe: meUid ? c.memberUids.includes(meUid) : false,
+      requestedByMe: meUid ? (c.joinRequestUids ?? []).includes(meUid) : false,
     }));
     state.conversations = rawConversations
       .map((c) => {
@@ -257,7 +265,7 @@ export function subscribeBackend(
   });
   watch(query(collection(firestore, 'coletivos'), orderBy('createdAt', 'desc')), (snap) => {
     rawColetivos = snap.docs.map((d) => ({
-      ...(d.data() as Omit<Coletivo, 'id' | 'onlineUids' | 'joinedByMe'>),
+      ...(d.data() as Omit<Coletivo, 'id' | 'onlineUids' | 'joinedByMe' | 'requestedByMe'>),
       id: d.id,
       memberUids: (d.data().memberUids as string[]) ?? [],
     }));
@@ -595,6 +603,7 @@ export async function createColetivoDoc(coletivo: Coletivo): Promise<void> {
   const { id, ...rest } = coletivo;
   delete (rest as Record<string, unknown>).onlineUids;
   delete (rest as Record<string, unknown>).joinedByMe;
+  delete (rest as Record<string, unknown>).requestedByMe;
   const batch = writeBatch(firestore);
   batch.set(doc(firestore, 'coletivos', id), {
     ...sanitize(rest),
@@ -617,6 +626,14 @@ export async function setColetivoMembership(
   const firestore = requireDb();
   await updateDoc(doc(firestore, 'coletivos', coletivo.id), {
     memberUids: join ? arrayUnion(meUid) : arrayRemove(meUid),
+    // Sair limpa cargo/admin/solicitação junto.
+    ...(join
+      ? {}
+      : {
+          adminUids: arrayRemove(meUid),
+          joinRequestUids: arrayRemove(meUid),
+          [`customRoles.${meUid}`]: deleteField(),
+        }),
   });
   if (join && coletivo.ownerUid) {
     await notify(
@@ -627,6 +644,105 @@ export async function setColetivoMembership(
       { coletivoId: coletivo.id },
     );
   }
+}
+
+/** Dono edita nome/descrição/privacidade/foto/banner do coletivo. */
+export async function updateColetivoDoc(
+  coletivoId: string,
+  patch: Partial<Pick<Coletivo, 'name' | 'description' | 'isPrivate' | 'photoUrl' | 'bannerUrl'>>,
+): Promise<void> {
+  const firestore = requireDb();
+  await updateDoc(doc(firestore, 'coletivos', coletivoId), sanitize(patch));
+}
+
+/** Solicitar entrar (privado) ou cancelar a solicitação. */
+export async function setColetivoJoinRequest(
+  meUid: string,
+  coletivo: Coletivo,
+  request: boolean,
+  myName: string,
+): Promise<void> {
+  const firestore = requireDb();
+  await updateDoc(doc(firestore, 'coletivos', coletivo.id), {
+    joinRequestUids: request ? arrayUnion(meUid) : arrayRemove(meUid),
+  });
+  if (request) {
+    const targets = [coletivo.ownerUid, ...(coletivo.adminUids ?? [])].filter(
+      (uid): uid is string => Boolean(uid && uid !== meUid),
+    );
+    await Promise.all(
+      [...new Set(targets)].map((uid) =>
+        notify(uid, meUid, 'coletivo', `${myName} quer entrar no coletivo ${coletivo.name}`, {
+          coletivoId: coletivo.id,
+        }),
+      ),
+    );
+  }
+}
+
+/** Dono/admin aprova (vira membro) ou recusa uma solicitação. */
+export async function decideColetivoJoinRequest(
+  actorUid: string,
+  coletivo: Coletivo,
+  requesterUid: string,
+  approve: boolean,
+): Promise<void> {
+  const firestore = requireDb();
+  await updateDoc(doc(firestore, 'coletivos', coletivo.id), {
+    joinRequestUids: arrayRemove(requesterUid),
+    ...(approve ? { memberUids: arrayUnion(requesterUid) } : {}),
+  });
+  if (approve) {
+    await notify(
+      requesterUid,
+      actorUid,
+      'coletivo',
+      `Sua solicitação foi aprovada: você entrou no coletivo ${coletivo.name}`,
+      { coletivoId: coletivo.id },
+    );
+  }
+}
+
+/** Dono/admin expulsa um membro (limpa cargo/admin junto). */
+export async function expelColetivoMember(
+  actorUid: string,
+  coletivo: Coletivo,
+  targetUid: string,
+): Promise<void> {
+  const firestore = requireDb();
+  await updateDoc(doc(firestore, 'coletivos', coletivo.id), {
+    memberUids: arrayRemove(targetUid),
+    adminUids: arrayRemove(targetUid),
+    joinRequestUids: arrayRemove(targetUid),
+    [`customRoles.${targetUid}`]: deleteField(),
+  });
+  await notify(targetUid, actorUid, 'coletivo', `Você foi removido do coletivo ${coletivo.name}`, {
+    coletivoId: coletivo.id,
+  });
+}
+
+/** Só o dono dá/remove o cargo de administrador. */
+export async function setColetivoAdmin(
+  coletivoId: string,
+  targetUid: string,
+  admin: boolean,
+): Promise<void> {
+  const firestore = requireDb();
+  await updateDoc(doc(firestore, 'coletivos', coletivoId), {
+    adminUids: admin ? arrayUnion(targetUid) : arrayRemove(targetUid),
+  });
+}
+
+/** Só o dono define/remove o cargo personalizado (só o nome). */
+export async function setColetivoCustomRole(
+  coletivoId: string,
+  targetUid: string,
+  role: string | null,
+): Promise<void> {
+  const firestore = requireDb();
+  await updateDoc(doc(firestore, 'coletivos', coletivoId), {
+    [`customRoles.${targetUid}`]: role?.trim() ? role.trim().slice(0, 30) : deleteField(),
+  });
 }
 
 export async function createVenueDoc(venue: Venue, ownerUid: string): Promise<void> {
