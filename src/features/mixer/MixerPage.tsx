@@ -489,7 +489,7 @@ function SirensView({ hidden }: { hidden: boolean }) {
             )
           }
         >
-          Adicionar sirene <PlusIcon size={16} />
+          Adicionar sirene <PlusIcon size={13} />
         </button>
       </div>
       <p className="sirens-hint">Segure o pad pra tocar · solte pra parar</p>
@@ -571,7 +571,7 @@ function SirensView({ hidden }: { hidden: boolean }) {
               )
             }
           >
-            Adicionar sample <PlusIcon size={16} />
+            Adicionar sample <PlusIcon size={13} />
           </button>
         </div>
         {importForm('sample')}
@@ -601,7 +601,6 @@ export default function MixerPage() {
     showToast,
     mixerPart: part,
     setMixerPart: setPart,
-    importedTunes,
     playlists,
     savedPlaylistIds,
     me,
@@ -633,21 +632,19 @@ export default function MixerPage() {
       : null;
 
   const library = useMemo(() => {
-    // Só tunes reais: salvas, recomendadas do feed e playlists.
+    // Só tunes reais: salvas do feed, recomendadas e playlists.
     // Tune sem arquivo (audioUrl) não entra na biblioteca. Importadas
-    // antigas (de quando havia aba Minhas) continuam em Salvas.
+    // do celular foram limpas e não aparecem mais em Salvas.
     const source =
       libraryTab === 'playlists'
         ? (selectedPlaylist?.tunes ?? [])
         : libraryTab === 'saved'
-          ? [...savedTunes, ...importedTunes]
+          ? savedTunes
           : recommendedTunes;
-    const unique = [...new Map(source.map((t) => [t.id, t])).values()].filter(
-      (t) => t.audioUrl,
-    );
+    const unique = [...new Map(source.map((t) => [t.id, t])).values()].filter((t) => t.audioUrl);
     const q = normalizeSearch(query);
     return unique.filter((t) => !q || normalizeSearch(`${t.title} ${t.artist}`).includes(q));
-  }, [libraryTab, selectedPlaylist, importedTunes, savedTunes, recommendedTunes, query]);
+  }, [libraryTab, selectedPlaylist, savedTunes, recommendedTunes, query]);
 
   const loadOnDeck = (deck: 'A' | 'B', tune: Tune) => {
     if (deck === 'A') setDeckA(tune);
@@ -783,8 +780,7 @@ export default function MixerPage() {
                     {playlist.ownerUid === me?.uid
                       ? 'Sua playlist'
                       : `de ${users[playlist.ownerUid]?.name ?? 'alguém'} • salva`}{' '}
-                    • {playlist.tunes.length}{' '}
-                    {playlist.tunes.length === 1 ? 'tune' : 'tunes'}
+                    • {playlist.tunes.length} {playlist.tunes.length === 1 ? 'tune' : 'tunes'}
                   </small>
                 </span>
               </button>
@@ -799,11 +795,7 @@ export default function MixerPage() {
 
         {libraryTab === 'playlists' && selectedPlaylist && (
           <div className="playlist-detail">
-            <button
-              type="button"
-              className="back-btn"
-              onClick={() => setSelectedPlaylistId(null)}
-            >
+            <button type="button" className="back-btn" onClick={() => setSelectedPlaylistId(null)}>
               <ChevronLeftIcon size={20} /> Playlists
             </button>
             <div className="playlist-detail-head">
@@ -831,9 +823,7 @@ export default function MixerPage() {
                   <button
                     type="button"
                     className="btn btn--light btn--small"
-                    onClick={() =>
-                      setSendTarget({ kind: 'playlist', id: selectedPlaylist.id })
-                    }
+                    onClick={() => setSendTarget({ kind: 'playlist', id: selectedPlaylist.id })}
                   >
                     <SendIcon size={15} /> Compartilhar
                   </button>
@@ -863,8 +853,7 @@ export default function MixerPage() {
                         }
                       }}
                     >
-                      <TrashIcon size={15} />{' '}
-                      {confirmDeletePlaylist ? 'Excluir mesmo?' : 'Excluir'}
+                      <TrashIcon size={15} /> {confirmDeletePlaylist ? 'Excluir mesmo?' : 'Excluir'}
                     </button>
                   )}
                 </div>
@@ -874,122 +863,130 @@ export default function MixerPage() {
         )}
 
         {libraryTab !== 'playlists' && (
-        <label className="search-field">
-          <SearchIcon size={18} />
-          <input
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Buscar tune…"
-            aria-label="Buscar tune na biblioteca"
-          />
-        </label>
+          <label className="search-field">
+            <SearchIcon size={18} />
+            <input
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Buscar tune…"
+              aria-label="Buscar tune na biblioteca"
+            />
+          </label>
         )}
         {(libraryTab !== 'playlists' || selectedPlaylist) &&
           library.map((tune, tuneIndex) => {
-          const isCurrent = libraryPlayer.current?.id === tune.id;
-          return (
-          <div
-            key={tune.id}
-            className={`list-row list-row--static library-row library-row--${libraryTab}${isCurrent ? ' is-playing' : ''}`}
-          >
-            <button
-              type="button"
-              className="library-row-main"
-              aria-label={
-                isCurrent && libraryPlayer.playing
-                  ? `Pausar ${tune.title}`
-                  : `Tocar ${tune.title}`
-              }
-              onClick={() => {
-                if (isCurrent) libraryPlayer.togglePlay();
-                else
-                  libraryPlayer.playQueue(
-                    library,
-                    tuneIndex,
-                    libraryTab === 'playlists'
-                      ? (selectedPlaylist?.name ?? 'Playlists')
-                      : libraryTab === 'saved'
-                        ? 'Salvas'
-                        : 'Para você',
-                  );
-              }}
-            >
-              {tune.coverUrl ? (
-                <img loading="lazy" decoding="async" className="venue-thumb tune-thumb-img" src={lightImageUrl(tune.coverUrl, 200)} alt="" />
-              ) : (
-                <span
-                  className="venue-thumb"
-                  style={{ background: `hsl(${tune.coverHue} 65% 40%)` }}
-                  aria-hidden="true"
-                >
-                  🎵
-                </span>
-              )}
-              <span className="list-row-main">
-                <strong>{tune.title}</strong>
-                <small>
-                  {isCurrent ? (libraryPlayer.playing ? 'Tocando agora • ' : 'Pausada • ') : ''}
-                  {tune.artist} • {formatTime(tune.durationSec)}
-                </small>
-              </span>
-            </button>
-            <div className="library-row-actions">
-            {libraryTab === 'saved' && (
-              <>
+            const isCurrent = libraryPlayer.current?.id === tune.id;
+            return (
+              <div
+                key={tune.id}
+                className={`list-row list-row--static library-row library-row--${libraryTab}${isCurrent ? ' is-playing' : ''}`}
+              >
                 <button
                   type="button"
-                  className="btn btn--small btn--ghost"
-                  onClick={() => loadOnDeck('A', tune)}
+                  className="library-row-main"
+                  aria-label={
+                    isCurrent && libraryPlayer.playing
+                      ? `Pausar ${tune.title}`
+                      : `Tocar ${tune.title}`
+                  }
+                  onClick={() => {
+                    if (isCurrent) libraryPlayer.togglePlay();
+                    else
+                      libraryPlayer.playQueue(
+                        library,
+                        tuneIndex,
+                        libraryTab === 'playlists'
+                          ? (selectedPlaylist?.name ?? 'Playlists')
+                          : libraryTab === 'saved'
+                            ? 'Salvas'
+                            : 'Para você',
+                      );
+                  }}
                 >
-                  Carregar no A
+                  {tune.coverUrl ? (
+                    <img
+                      loading="lazy"
+                      decoding="async"
+                      className="venue-thumb tune-thumb-img"
+                      src={lightImageUrl(tune.coverUrl, 200)}
+                      alt=""
+                    />
+                  ) : (
+                    <span
+                      className="venue-thumb"
+                      style={{ background: `hsl(${tune.coverHue} 65% 40%)` }}
+                      aria-hidden="true"
+                    >
+                      🎵
+                    </span>
+                  )}
+                  <span className="list-row-main">
+                    <strong>{tune.title}</strong>
+                    <small>
+                      {isCurrent ? (libraryPlayer.playing ? 'Tocando agora • ' : 'Pausada • ') : ''}
+                      {tune.artist} • {formatTime(tune.durationSec)}
+                    </small>
+                  </span>
                 </button>
-                <button
-                  type="button"
-                  className="btn btn--small btn--ghost"
-                  onClick={() => loadOnDeck('B', tune)}
-                >
-                  Carregar no B
-                </button>
-              </>
-            )}
-            {libraryTab === 'foryou' &&
-              (() => {
-                const tunePost = posts.find((post) => post.tune?.id === tune.id);
-                if (!tunePost) return null;
-                const saved = Boolean(tunePost.savedByMe);
-                return (
+                <div className="library-row-actions">
+                  {libraryTab === 'saved' && (
+                    <>
+                      <button
+                        type="button"
+                        className="btn btn--small btn--ghost"
+                        onClick={() => loadOnDeck('A', tune)}
+                      >
+                        Carregar no A
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn--small btn--ghost"
+                        onClick={() => loadOnDeck('B', tune)}
+                      >
+                        Carregar no B
+                      </button>
+                    </>
+                  )}
+                  {libraryTab === 'foryou' &&
+                    (() => {
+                      const tunePost = posts.find((post) => post.tune?.id === tune.id);
+                      if (!tunePost) return null;
+                      const saved = Boolean(tunePost.savedByMe);
+                      return (
+                        <button
+                          type="button"
+                          className={`icon-btn library-row-save${saved ? ' is-saved' : ''}`}
+                          aria-pressed={saved}
+                          aria-label={
+                            saved ? `Remover ${tune.title} das salvas` : `Salvar ${tune.title}`
+                          }
+                          onClick={() => toggleSave(tunePost.id)}
+                        >
+                          <BookmarkIcon size={18} />
+                        </button>
+                      );
+                    })()}
                   <button
                     type="button"
-                    className={`icon-btn library-row-save${saved ? ' is-saved' : ''}`}
-                    aria-pressed={saved}
-                    aria-label={saved ? `Remover ${tune.title} das salvas` : `Salvar ${tune.title}`}
-                    onClick={() => toggleSave(tunePost.id)}
+                    className="icon-btn tune-menu-btn"
+                    onClick={() => setPlaylistTune(tune)}
+                    aria-label={`Opções da tune ${tune.title}: adicionar à playlist`}
                   >
-                    <BookmarkIcon size={18} />
+                    <DotsIcon size={20} />
                   </button>
-                );
-              })()}
-            <button
-              type="button"
-              className="icon-btn tune-menu-btn"
-              onClick={() => setPlaylistTune(tune)}
-              aria-label={`Opções da tune ${tune.title}: adicionar à playlist`}
-            >
-              <DotsIcon size={20} />
-            </button>
-            {selectedPlaylist && selectedPlaylist.ownerUid === me?.uid && (
-              <button
-                type="button"
-                className="icon-btn tune-remove-btn"
-                onClick={() => removeTuneFromPlaylist(selectedPlaylist.id, tune.id)}
-                aria-label={`Remover ${tune.title} da playlist`}
-              >
-                ×
-              </button>
-            )}
-            </div>
-          </div>
-          );
+                  {selectedPlaylist && selectedPlaylist.ownerUid === me?.uid && (
+                    <button
+                      type="button"
+                      className="icon-btn tune-remove-btn"
+                      onClick={() => removeTuneFromPlaylist(selectedPlaylist.id, tune.id)}
+                      aria-label={`Remover ${tune.title} da playlist`}
+                    >
+                      ×
+                    </button>
+                  )}
+                </div>
+              </div>
+            );
           })}
 
         {library.length === 0 && libraryTab !== 'playlists' && (
