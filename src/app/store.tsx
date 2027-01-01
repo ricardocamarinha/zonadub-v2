@@ -102,7 +102,9 @@ interface AppStore {
   notificationsOpen: boolean;
   setNotificationsOpen: (v: boolean) => void;
   createKind: CreateKind;
-  setCreateKind: (k: CreateKind) => void;
+  /** Coletivo de destino quando o criar foi aberto de dentro de um grupo. */
+  createColetivoId: string | null;
+  setCreateKind: (k: CreateKind, coletivoId?: string | null) => void;
   composerDraft: string;
   setComposerDraft: (text: string) => void;
   sendTarget: SendTarget | null;
@@ -244,7 +246,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [focusFlyer, setFocusFlyer] = useState<Flyer | null>(null);
   const [focusPostId, setFocusPostId] = useState<string | null>(null);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
-  const [createKind, setCreateKind] = useState<CreateKind>(null);
+  const [createKind, setCreateKindState] = useState<CreateKind>(null);
+  const [createColetivoId, setCreateColetivoId] = useState<string | null>(null);
+  // Abrir o criar pode mirar um coletivo (barra de dentro do grupo); trocar
+  // de aba na folha mantém o destino e fechar limpa.
+  const setCreateKind = (k: CreateKind, targetColetivoId?: string | null) => {
+    setCreateKindState(k);
+    if (k === null) setCreateColetivoId(null);
+    else if (targetColetivoId !== undefined) setCreateColetivoId(targetColetivoId);
+  };
   const [composerDraft, setComposerDraft] = useState('');
   const [sendTarget, setSendTarget] = useState<SendTarget | null>(null);
   const [playlists, setPlaylists] = useState<Playlist[]>([]);
@@ -599,6 +609,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       notificationsOpen,
       setNotificationsOpen,
       createKind,
+      createColetivoId,
       setCreateKind,
       composerDraft,
       setComposerDraft,
@@ -1299,6 +1310,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       focusPostId,
       notificationsOpen,
       createKind,
+      createColetivoId,
       composerDraft,
       sendTarget,
       playlists,
