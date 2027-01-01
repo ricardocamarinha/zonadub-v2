@@ -23,7 +23,15 @@ import {
   SendIcon,
 } from './icons';
 
-export function TuneMiniPlayer({ tune }: { tune: Tune }) {
+export function TuneMiniPlayer({
+  tune,
+  postedBy,
+}: {
+  tune: Tune;
+  // Só em post de tune de outra pessoa: "Postado por @usuario" abaixo do
+  // nome da música, no lugar onde aparecia o nome de quem postou.
+  postedBy?: { username: string; onClick: () => void };
+}) {
   const playerRef = useRef<SynthTunePlayer | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const [playing, setPlaying] = useState(false);
@@ -131,7 +139,14 @@ export function TuneMiniPlayer({ tune }: { tune: Tune }) {
       </div>
       <div className="tune-info">
         <strong>{tune.title}</strong>
-        <span>{tune.artist}</span>
+        {postedBy && (
+          <small className="tune-posted-by">
+            Postado por{' '}
+            <button type="button" className="link-btn" onClick={postedBy.onClick}>
+              @{postedBy.username}
+            </button>
+          </small>
+        )}
         <input
           type="range"
           className="tune-seek"
@@ -287,14 +302,6 @@ export const PostCard = memo(function PostCard({
               />
             )}
           </span>
-          {author.uid !== me?.uid && (
-            <small className="post-author-by">
-              Postado por{' '}
-              <button type="button" className="link-btn" onClick={() => openProfile(author.uid)}>
-                @{author.username}
-              </button>
-            </small>
-          )}
           {showColetivoRole && coletivo && (
             <small className="post-author-role">
               {coletivoRoleLabel(coletivo, author.uid) ?? 'membro'}
@@ -480,7 +487,14 @@ export const PostCard = memo(function PostCard({
         ))}
       {post.kind === 'tune' && post.tune && (
         <div className="post-tune-wrap">
-          <TuneMiniPlayer tune={post.tune} />
+          <TuneMiniPlayer
+            tune={post.tune}
+            postedBy={
+              author.uid !== me?.uid
+                ? { username: author.username, onClick: () => openProfile(author.uid) }
+                : undefined
+            }
+          />
         </div>
       )}
 
