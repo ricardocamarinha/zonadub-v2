@@ -1117,7 +1117,7 @@ export function ProfilePage({ viewingUid }: { viewingUid?: string }) {
               name={pinnedColetivo.name}
               hue={pinnedColetivo.hue}
               photoUrl={pinnedColetivo.photoUrl || undefined}
-              size={26}
+              size={34}
               onClick={() => openColetivo(pinnedColetivo.id)}
             />
           )}
