@@ -156,10 +156,9 @@ export function CreateSheets() {
     );
   }
 
-  const tabs: { kind: 'text' | 'photo' | 'video' | 'tune' | 'flyer'; label: string }[] = [
+  const tabs: { kind: 'text' | 'photo' | 'tune' | 'flyer'; label: string }[] = [
     { kind: 'text', label: 'Texto' },
     { kind: 'photo', label: 'Foto' },
-    { kind: 'video', label: 'Vídeo' },
     { kind: 'tune', label: 'Tune' },
     { kind: 'flyer', label: 'Flyer' },
   ];

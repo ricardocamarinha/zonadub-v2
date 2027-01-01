@@ -1,9 +1,9 @@
 import { useApp } from '../app/store';
 import { Avatar } from './Avatar';
-import { ImageIcon, MusicIcon, TextIcon, TicketIcon, VideoIcon } from './icons';
+import { ImageIcon, MusicIcon, TextIcon, TicketIcon } from './icons';
 
 /**
- * Área de criar publicação (avatar + Texto/Foto/Vídeo/Tune/Flyer, sem input).
+ * Área de criar publicação (avatar + Texto/Foto/Tune/Flyer, sem input).
  * Fica na Home abaixo dos Flyers da Semana e no próprio perfil (aba Posts).
  */
 export function CreateBar() {
@@ -18,9 +18,6 @@ export function CreateBar() {
         </button>
         <button type="button" className="create-action" onClick={() => setCreateKind('photo')}>
           <ImageIcon size={19} /> Foto
-        </button>
-        <button type="button" className="create-action" onClick={() => setCreateKind('video')}>
-          <VideoIcon size={19} /> Vídeo
         </button>
         <button type="button" className="create-action" onClick={() => setCreateKind('tune')}>
           <MusicIcon size={19} /> Tune
