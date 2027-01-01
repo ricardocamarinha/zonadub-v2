@@ -1175,8 +1175,8 @@ export function ProfilePage({ viewingUid }: { viewingUid?: string }) {
               </button>
             )}
           </div>
-          {/* Área de criar: só no próprio perfil e só na aba Posts, abaixo das abas, com a risquinha divisória logo abaixo dela, antes dos posts. */}
-          {isMe && postTab === 'posts' && <CreateBar dividerBelow />}
+          {/* Área de criar: só no próprio perfil e só na aba Posts, abaixo das abas, sem risquinha divisória. */}
+          {isMe && postTab === 'posts' && <CreateBar />}
           {tabPosts.map((post) => (
             <PostCard key={post.id} post={post} />
           ))}
