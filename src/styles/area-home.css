@@ -22,17 +22,18 @@ section.create-bar .composer-actions {
 }
 section.create-bar .composer-actions button.create-action {
   display: flex;
-  flex-direction: column;
+  flex-direction: row;
   align-items: center;
   justify-content: center;
-  gap: 4px;
+  gap: 3px;
   width: 100%;
   min-width: 0;
   aspect-ratio: 1 / 1;
-  padding: 6px 2px;
+  padding: 6px 1px;
   border-radius: 16px;
-  font-size: 0.78rem;
+  font-size: 0.7rem;
   line-height: 1.1;
+  white-space: nowrap;
   -webkit-tap-highlight-color: transparent;
 }
 section.create-bar .composer-actions button.create-action:focus:not(:focus-visible) {

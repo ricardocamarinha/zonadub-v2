@@ -21,7 +21,7 @@
   place-items: center;
   background: var(--surface-2);
   color: var(--text);
-  border: 2px solid var(--bg);
+  border: none;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
   cursor: pointer;
   padding: 0;
@@ -42,7 +42,6 @@
 .edit-banner-wrap .photo-camera-btn {
   right: 12px;
   bottom: 12px;
-  border-color: rgba(255, 255, 255, 0.85);
 }
 .edit-banner-wrap {
   position: relative;

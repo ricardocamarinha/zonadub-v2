@@ -502,8 +502,12 @@ p {
   padding: 12px 10px;
   border-radius: var(--radius);
 }
-button.list-row:hover {
+button.list-row:hover,
+.conversation-row:hover {
   background: var(--surface-2);
+}
+.conversation-row {
+  cursor: pointer;
 }
 .list-row-main {
   flex: 1;
@@ -1014,8 +1018,21 @@ button.list-row:hover {
   gap: 7px;
 }
 .post-follow-btn {
-  margin-left: auto;
+  /* Seguir logo ao lado do nome (gap do header separa), não no canto direito. */
   flex: none;
+}
+/* Nome + foto do coletivo fixado ao lado (feed, mensagens, chat). */
+.name-with-pinned {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+.name-with-pinned strong {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .post-options-wrap {
   margin-left: auto;
@@ -3713,7 +3730,9 @@ button:active {
   gap: 10px;
 }
 .coletivo-title-row h1 {
-  flex: 1;
+  /* Nome só ocupa o que precisa: o Entrar fica logo ao lado, com o gap da
+     linha — não empurrado pra ponta direita. */
+  flex: 0 1 auto;
   min-width: 0;
 }
 .coletivo-join-btn {
