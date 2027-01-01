@@ -288,7 +288,7 @@ function SirensView({ hidden }: { hidden: boolean }) {
   const [pendingSiren, setPendingSiren] = useState<{ file: File; name: string } | null>(null);
   const [importingSiren, setImportingSiren] = useState(false);
   const importingSirenRef = useRef(false);
-  const [sirenUpload, setSirenUpload] = useState<number | null>(null);
+  const [sirenUpload, setSirenUpload] = useState<{ percent: number; label: string } | null>(null);
   const [freq, setFreq] = useState(440);
   const [xyActive, setXyActive] = useState(false);
   const [xyPos, setXyPos] = useState({ x: 50, y: 50 });
@@ -399,8 +399,13 @@ function SirensView({ hidden }: { hidden: boolean }) {
       // o mesmo caminho com data URL local.
       let audioUrl: string;
       try {
-        setSirenUpload(0);
-        audioUrl = await uploadOrDataUrl(me?.uid, 'tunes', pendingSiren.file, false, setSirenUpload);
+        setSirenUpload({ percent: 0, label: 'Enviando sirene' });
+        audioUrl = await uploadOrDataUrl(me?.uid, 'tunes', pendingSiren.file, false, (percent, stage) =>
+          setSirenUpload({
+            percent,
+            label: stage === 'compress' ? 'Comprimindo pra ficar leve' : 'Enviando sirene',
+          }),
+        );
       } catch (error) {
         showToast(error instanceof Error ? error.message : 'Não consegui enviar a sirene.');
         return;
@@ -523,7 +528,7 @@ function SirensView({ hidden }: { hidden: boolean }) {
               />
             </label>
             {sirenUpload !== null && (
-              <UploadProgress label="Enviando sirene" percent={sirenUpload} />
+              <UploadProgress label={sirenUpload.label} percent={sirenUpload.percent} />
             )}
             <div className="mixer-import-actions">
               <button type="submit" className="btn btn--primary" disabled={importingSiren}>
@@ -626,7 +631,7 @@ export default function MixerPage() {
   const [pendingTune, setPendingTune] = useState<{ file: File; title: string } | null>(null);
   const [importingTune, setImportingTune] = useState(false);
   const importingTuneRef = useRef(false);
-  const [tuneUpload, setTuneUpload] = useState<number | null>(null);
+  const [tuneUpload, setTuneUpload] = useState<{ percent: number; label: string } | null>(null);
 
   const visiblePlaylists = playlists.filter(
     (pl) => pl.ownerUid === me?.uid || savedPlaylistIds.has(pl.id),
@@ -663,8 +668,13 @@ export default function MixerPage() {
       // (Sem capa neste fluxo.)
       let audioUrl: string;
       try {
-        setTuneUpload(0);
-        audioUrl = await uploadOrDataUrl(me?.uid, 'tunes', pendingTune.file, false, setTuneUpload);
+        setTuneUpload({ percent: 0, label: 'Enviando música' });
+        audioUrl = await uploadOrDataUrl(me?.uid, 'tunes', pendingTune.file, false, (percent, stage) =>
+          setTuneUpload({
+            percent,
+            label: stage === 'compress' ? 'Comprimindo música pra ficar leve' : 'Enviando música',
+          }),
+        );
       } catch (error) {
         showToast(error instanceof Error ? error.message : 'Não consegui enviar a tune.');
         return;
@@ -836,7 +846,7 @@ export default function MixerPage() {
               />
             </label>
             {tuneUpload !== null && (
-              <UploadProgress label="Enviando música" percent={tuneUpload} />
+              <UploadProgress label={tuneUpload.label} percent={tuneUpload.percent} />
             )}
             <div className="mixer-import-actions">
               <button type="submit" className="btn btn--primary" disabled={importingTune}>
