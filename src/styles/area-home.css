@@ -62,12 +62,12 @@ nav.bottom-nav .bottom-nav-item:focus-visible {
 /* ---------- Flyers: zona sem flyer ---------- */
 .page--home .flyer-zone-empty {
   display: flex;
-  flex-direction: column;
+  flex-direction: row;
   align-items: center;
   justify-content: center;
-  gap: 2px;
+  gap: 4px;
   margin: 14px 16px 20px;
-  padding: 16px 12px 12px;
+  padding: 8px 6px 8px 12px;
   border-radius: 18px;
   border: 1px solid color-mix(in srgb, var(--yellow) 35%, var(--border));
   /* Fundo reggae se mexendo de leve: gradiente largo deslizando devagar. */
@@ -83,7 +83,10 @@ nav.bottom-nav .bottom-nav-item:focus-visible {
   color: var(--text);
 }
 .page--home .flyer-zone-empty-title {
-  margin: 0;
+  flex: 1;
+  min-width: 0;
+  /* Compensa a largura do "+" à direita para o texto ficar centrado. */
+  margin: 0 0 0 38px;
   text-align: center;
   /* Mesma grossura do título "Flyers da Semana", texto menor, uma linha. */
   font-family: 'Archivo Black', 'Arial Black', Impact, system-ui, sans-serif;
