@@ -4,9 +4,9 @@ Plataforma da cena reggae/dub e sound system de São Paulo: **Flyers da Semana**
 **Mapa** dos points, **Coletivos** com mensagens, **Mixer** de dub com sirenes e
 **Perfil** com login Google. Um código só para web e Android.
 
-> **Estado atual:** projeto organizado e rodando em **modo demo** (dados de exemplo,
-> tudo simulado no aparelho). As integrações reais (Firebase, AdMob, push) estão
-> prontas para ligar com as suas chaves — o passo a passo está abaixo.
+> **Estado atual:** no ar em produção (zonadub-v2.vercel.app), com Firebase real
+> (login Google, Firestore em tempo real) e uploads no Cloudinary. Sem as
+> variáveis do Firebase, o app mostra tela neutra de indisponível — não há demo.
 
 ## Stack
 
@@ -31,17 +31,15 @@ pelo GitHub Actions/Vercel, como explicado mais abaixo).
 
 ```bash
 npm install
-npm run dev        # abre em http://localhost:5173 (modo demo)
+npm run dev        # abre em http://localhost:5173 (precisa do .env)
 npm run build      # gera a pasta dist/ (web de produção)
 npm run preview    # testa o build
 npm test           # testes
 npm run lint       # ESLint
 ```
 
-Sem arquivo `.env`, o app roda em **modo demo**: login Google simulado (conta do
-Ricardo entra direto; conta da Ana cai no registro), posts/coletivos/mensagens de
-exemplo, anúncio premiado simulado e mapa com locais de exemplo. Nada é salvo
-de verdade e tudo reseta ao recarregar.
+Sem arquivo `.env` com as chaves do Firebase, o app mostra uma tela neutra de
+indisponível. Não existe modo demo nem dados de exemplo.
 
 ## Ligando o Firebase real
 
@@ -174,7 +172,6 @@ zonadub-app/
 │   │   ├── firebase/       # config condicional, auth, Firestore, Storage, FCM
 │   │   └── ads/            # anúncios premiados / créditos
 │   ├── lib/                # áudio WebAudio, formatação (+ testes)
-│   ├── data/               # dados de exemplo do modo demo
 │   ├── hooks/              # skeleton de carregamento
 │   ├── types/              # tipos TypeScript do domínio
 │   └── styles/             # CSS com variáveis de tema escuro/claro
@@ -188,19 +185,12 @@ zonadub-app/
 └── .env.example            # modelo das chaves (copie para .env)
 ```
 
-## O que é demo e o que é real
+## O que é real
 
-| Recurso                            | Modo demo (sem .env)           | Com Firebase/AdMob ligados           |
-| ---------------------------------- | ------------------------------ | ------------------------------------ |
-| Interface completa (5 abas, temas) | ✅                             | ✅                                   |
-| Login Google                       | Simulado (2 contas de exemplo) | Real, com registro no 1º acesso      |
-| Posts, coletivos, mensagens        | Dados locais, resetam          | Firestore em tempo real              |
-| Upload de foto/vídeo/tune          | URL local temporária           | Firebase Storage                     |
-| Mapa e locais                      | Locais de exemplo + pin temporário de flyer | Locais reais + pin temporário com expiração no servidor |
-| Créditos e flyer                   | Anúncio simulado de 5s         | AdMob + confirmação no servidor      |
-| Notificações                       | Lista de exemplo               | No app + push FCM                    |
-| Estatísticas                       | Números de exemplo             | Eventos reais agregados por função   |
-| Mixer e sirenes                    | ✅ sintetizado no aparelho     | ✅ (tunes vêm do Storage)            |
+Login Google com registro de @ no 1º acesso, posts/coletivos/mensagens/flyers/
+locais/playlists/notificações no Firestore em tempo real, uploads de mídia no
+Cloudinary, créditos do anúncio (simulado até ligar o AdMob, saldo salvo) e
+estatísticas de eventos reais.
 
 ## Próximos passos sugeridos
 

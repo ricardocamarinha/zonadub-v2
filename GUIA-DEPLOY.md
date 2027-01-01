@@ -2,9 +2,8 @@
 
 Este guia coloca o ZonaDub no ar em duas etapas:
 
-- **Etapa 1 (hoje):** GitHub + Vercel, sem nenhuma chave. O site abre público
-  em **modo demo** — perfeito para testar a interface no seu celular e mandar o
-  link para outras pessoas verem.
+- **Etapa 1:** GitHub + Vercel, sem nenhuma chave. O site abre público, mas
+  mostra tela neutra de indisponível até o Firebase ser ligado (não há demo).
 - **Etapa 2 (real):** ligar o Firebase. Com as variáveis preenchidas, o app
   inteiro passa a ser real: login Google, @ único, feed, coletivos,
   mensagens, flyers, locais, playlists, notificações e uploads
@@ -12,20 +11,19 @@ Este guia coloca o ZonaDub no ar em duas etapas:
 
 > ⚠️ **Aviso honesto antes de começar**
 >
-> - **Só Vercel = demo.** Os dados são de exemplo (Marina, Paulo, flyers de
->   teste…), ficam só no aparelho de quem abre, resetam ao recarregar e **não**
->   são compartilhados entre pessoas. O login Google é simulado.
+> - **Só Vercel, sem Firebase:** tela neutra de indisponível. Não há dados de
+>   exemplo nem login simulado.
 > - **Com Firebase (Etapa 2):** tudo real e compartilhado — login Google,
 >   registro com @ único, posts/tunes/flyers, coletivos (1 por conta),
 >   conversas, playlists, locais favoritos, notificações, créditos do
 >   anúncio (ainda simulado, saldo salvo) e uploads de mídia no Cloudinary
 >   (gratuito — o Firebase Storage passou a exigir o plano Blaze).
 > - **Obrigatório publicar regras + índices** (passo 2.7): sem isso o app
->   real não lê nem grava. Sem as variáveis do Firebase, continua demo.
+>   real não lê nem grava. Sem as variáveis do Firebase, tela de indisponível.
 
 ---
 
-## Etapa 1 — GitHub + Vercel (modo demo público)
+## Etapa 1 — GitHub + Vercel
 
 ### 1.1 Baixar e descompactar
 
@@ -80,7 +78,7 @@ Na página do repositório vazio, toque em **uploading an existing file**
    - **Build Command:** `npm run build`
    - **Output Directory:** `dist`
 5. **Não cadastre nenhuma variável de ambiente agora.** Sem variáveis, o app
-   sobe em modo demo, que é o objetivo desta etapa.
+   mostra a tela neutra de indisponível — normal nesta etapa.
 6. Toque em **Deploy** e espere o build terminar (alguns minutos).
 7. Toque em **Visit** / no domínio gerado (algo como
    `zonadub-app.vercel.app`). O ZonaDub abre no seu celular. 🎉
@@ -108,7 +106,7 @@ Com o site aberto no Chrome do celular:
 
 ## Etapa 2 — Ligar o Firebase (login, perfil e uploads reais)
 
-Faça quando quiser sair do demo. Leva uns 15–20 minutos pelo celular.
+Faça para o app funcionar de verdade. Leva uns 15–20 minutos pelo celular.
 Use um **projeto Firebase novo, só do ZonaDub** (separado do sistema dos
 salões).
 
@@ -277,7 +275,7 @@ Com isso eu confiro se está tudo certo e te ajudo no primeiro teste real.
 
 ## Checklist de teste no celular
 
-**Depois da Etapa 1 (demo):**
+**Depois da Etapa 1:**
 
 - [ ] Site abre no domínio `.vercel.app` sem erro
 - [ ] Home: Flyers da Semana, área de criar e feed rolando liso
