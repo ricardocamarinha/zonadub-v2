@@ -23,13 +23,7 @@ import {
   SendIcon,
 } from './icons';
 
-export function TuneMiniPlayer({
-  tune,
-  onOptions,
-}: {
-  tune: Tune;
-  onOptions?: () => void;
-}) {
+export function TuneMiniPlayer({ tune }: { tune: Tune }) {
   const playerRef = useRef<SynthTunePlayer | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const [playing, setPlaying] = useState(false);
@@ -129,16 +123,6 @@ export function TuneMiniPlayer({
         </span>
       </div>
       <div className="tune-player-actions">
-        {onOptions && (
-          <button
-            type="button"
-            className="icon-btn tune-menu-btn"
-            onClick={onOptions}
-            aria-label={`Opções da tune ${tune.title}: adicionar à playlist`}
-          >
-            <DotsIcon size={20} />
-          </button>
-        )}
         <button
           type="button"
           className="round-btn round-btn--accent"
@@ -321,19 +305,33 @@ export const PostCard = memo(function PostCard({
             {confirmUnfollow ? 'Deixar de seguir?' : 'Seguindo'}
           </button>
         )}
-        {me && author.uid === me.uid && (
+        {me && (author.uid === me.uid || (post.kind === 'tune' && post.tune)) && (
           <span className="post-options-wrap">
             <button
               type="button"
               className="icon-btn post-options-btn"
               onClick={() => setOptionsOpen((v) => !v)}
-              aria-label="Opções do seu post"
+              aria-label={author.uid === me.uid ? 'Opções do seu post' : 'Opções do post'}
               aria-expanded={optionsOpen}
             >
               <DotsIcon size={20} />
             </button>
             {optionsOpen && (
               <span className="post-options-menu" role="menu">
+                {post.kind === 'tune' && post.tune && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setOptionsOpen(false);
+                      setPlaylistTune(post.tune!);
+                    }}
+                  >
+                    Adicionar à playlist
+                  </button>
+                )}
+                {author.uid === me.uid && (
+                  <>
                 <span className="post-options-counts">
                   {formatCount(post.likeCount)} curtidas
                   {post.kind === 'video' &&
@@ -387,6 +385,8 @@ export const PostCard = memo(function PostCard({
                 >
                   {confirmDelete ? 'Excluir mesmo? Toque de novo' : 'Excluir publicação'}
                 </button>
+                  </>
+                )}
               </span>
             )}
           </span>
@@ -443,10 +443,7 @@ export const PostCard = memo(function PostCard({
         ))}
       {post.kind === 'tune' && post.tune && (
         <div className="post-tune-wrap">
-          <TuneMiniPlayer
-            tune={post.tune}
-            onOptions={() => setPlaylistTune(post.tune!)}
-          />
+          <TuneMiniPlayer tune={post.tune} />
         </div>
       )}
 
