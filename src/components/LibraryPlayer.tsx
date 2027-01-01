@@ -45,7 +45,7 @@ export function LibraryPlayerCard({
           <small>
             {preview
               ? `${preview.artist}${isQueue && player.queueLabel ? ` • fila: ${player.queueLabel}` : ''}`
-              : 'Importa uma tune ou salva uma do feed'}
+              : 'Salva uma tune do feed pra ouvir aqui'}
           </small>
         </div>
       </div>

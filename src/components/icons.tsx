@@ -213,6 +213,13 @@ export const LogoutIcon = base(
     <path d="m16 17 5-5-5-5M21 12H9" />
   </>,
 );
+export const SirenIcon = base(
+  <>
+    <path d="M7 18v-6a5 5 0 0 1 10 0v6" />
+    <path d="M5 18h14M4 21h16" />
+    <path d="M12 2v2M4.9 4.9l1.4 1.4M19.1 4.9l-1.4 1.4" />
+  </>,
+);
 export const MusicIcon = base(
   <>
     <path d="M9 18V5l12-2v13" />

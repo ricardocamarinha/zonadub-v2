@@ -11,7 +11,8 @@ import { uploadMedia } from '../lib/upload';
 import { embeddedCoverFile } from '../lib/audioCover';
 import { formatTime } from '../lib/format';
 import { VinylDisc } from './VinylDisc';
-import { ImageIcon, PlayIcon } from './icons';
+import { ImageIcon, PauseIcon, PlayIcon } from './icons';
+import { claimAudioFocus, registerAudioFocus } from '../lib/audio';
 
 /** Mídia sobe pelo Cloudinary. */
 const uploadFile = uploadMedia;
@@ -152,6 +153,10 @@ export function CreateSheets() {
   const [tuneCover, setTuneCover] = useState<{ file: File; url: string } | null>(null);
   const [tuneDuration, setTuneDuration] = useState(0);
   const tuneCoverInputRef = useRef<HTMLInputElement | null>(null);
+  // Preview da tune: play/pausa do arquivo escolhido, antes de postar.
+  const previewAudioRef = useRef<HTMLAudioElement | null>(null);
+  const [previewPlaying, setPreviewPlaying] = useState(false);
+  const [previewTime, setPreviewTime] = useState(0);
   const setCoverFile = (file: File | null) =>
     setTuneCover((prev) => {
       if (prev) URL.revokeObjectURL(prev.url);
@@ -197,6 +202,59 @@ export function CreateSheets() {
   useEffect(() => {
     if (createKind === 'text') setPostText(composerDraft);
   }, [createKind, composerDraft]);
+
+  // Áudio do preview: nasce com o arquivo, morre ao trocar/remover/fechar.
+  useEffect(() => {
+    setPreviewPlaying(false);
+    setPreviewTime(0);
+    if (!tuneFile || createKind !== 'tune') {
+      previewAudioRef.current = null;
+      return;
+    }
+    const url = URL.createObjectURL(tuneFile);
+    const audio = new Audio(url);
+    audio.preload = 'metadata';
+    previewAudioRef.current = audio;
+    const onTime = () => setPreviewTime(audio.currentTime);
+    const onEnded = () => {
+      setPreviewPlaying(false);
+      setPreviewTime(0);
+    };
+    const onMeta = () => {
+      if (Number.isFinite(audio.duration)) setTuneDuration(audio.duration);
+    };
+    audio.addEventListener('timeupdate', onTime);
+    audio.addEventListener('ended', onEnded);
+    audio.addEventListener('loadedmetadata', onMeta);
+    const unregister = registerAudioFocus('tune-preview', 'tune-preview', () => {
+      audio.pause();
+      setPreviewPlaying(false);
+    });
+    return () => {
+      unregister();
+      audio.pause();
+      audio.removeEventListener('timeupdate', onTime);
+      audio.removeEventListener('ended', onEnded);
+      audio.removeEventListener('loadedmetadata', onMeta);
+      URL.revokeObjectURL(url);
+      if (previewAudioRef.current === audio) previewAudioRef.current = null;
+    };
+  }, [tuneFile, createKind]);
+
+  const togglePreview = () => {
+    const audio = previewAudioRef.current;
+    if (!audio) return;
+    if (previewPlaying) {
+      audio.pause();
+      setPreviewPlaying(false);
+    } else {
+      claimAudioFocus('tune-preview');
+      void audio
+        .play()
+        .then(() => setPreviewPlaying(true))
+        .catch(() => showToast('Não consegui tocar esse arquivo.'));
+    }
+  };
 
   if (!createKind) return null;
   const close = () => setCreateKind(null);
@@ -564,12 +622,6 @@ export function CreateSheets() {
                   setTuneFile(file);
                   setCoverFile(null);
                   setTuneDuration(0);
-                  const probe = new Audio(URL.createObjectURL(file));
-                  probe.preload = 'metadata';
-                  probe.onloadedmetadata = () => {
-                    if (Number.isFinite(probe.duration)) setTuneDuration(probe.duration);
-                    URL.revokeObjectURL(probe.src);
-                  };
                   // Capa/título que já vêm dentro do arquivo (ID3/FLAC).
                   const embedded = await embeddedCoverFile(file);
                   if (embedded.cover) setCoverFile(embedded.cover);
@@ -601,7 +653,7 @@ export function CreateSheets() {
                   aria-label={tuneCover ? 'Trocar capa do disco' : 'Adicionar capa do disco'}
                 >
                   {tuneCover ? (
-                    <VinylDisc coverUrl={tuneCover.url} hue={me.bannerHue} size={72} />
+                    <VinylDisc coverUrl={tuneCover.url} hue={me.bannerHue} size={72} spinning={previewPlaying} />
                   ) : (
                     <>
                       <ImageIcon size={22} />
@@ -613,14 +665,26 @@ export function CreateSheets() {
                   <strong>{tuneTitle.trim() || 'Tune sem título'}</strong>
                   <small>{me.name}</small>
                   <div className="tune-preview-bar" aria-hidden="true">
-                    <span />
+                    <span
+                      style={{
+                        width: tuneDuration
+                          ? `${Math.min(100, (previewTime / tuneDuration) * 100)}%`
+                          : '0%',
+                      }}
+                    />
                   </div>
-                  <div className="tune-preview-times" aria-hidden="true">
-                    <span className="tune-preview-play">
-                      <PlayIcon size={13} />
-                    </span>
+                  <div className="tune-preview-times">
+                    <button
+                      type="button"
+                      className="tune-preview-play"
+                      onClick={togglePreview}
+                      aria-label={previewPlaying ? 'Pausar prévia' : 'Tocar prévia'}
+                    >
+                      {previewPlaying ? <PauseIcon size={13} /> : <PlayIcon size={13} />}
+                    </button>
                     <span>
-                      0:00{tuneDuration ? ` / ${formatTime(tuneDuration)}` : ''}
+                      {formatTime(previewTime)}
+                      {tuneDuration ? ` / ${formatTime(tuneDuration)}` : ''}
                     </span>
                   </div>
                   {tuneCaption.trim() && <p>{tuneCaption.trim()}</p>}
