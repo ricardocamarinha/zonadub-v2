@@ -59,6 +59,13 @@ export interface CustomSiren {
 export interface BackendState {
   /** True após o primeiro snapshot de users: o perfil da sessão já é conhecido. */
   usersLoaded: boolean;
+  /**
+   * True após os primeiros snapshots de tudo que a primeira tela usa
+   * (users, posts, coletivos, flyers e, logado, following/solicitações/
+   * likes/reposts/salvos/bloqueios): revelar o sistema só depois disso
+   * evita piscar "Seguir" de quem já segue e estados intermediários.
+   */
+  initialLoaded: boolean;
   users: Record<string, UserProfile>;
   posts: Post[];
   flyers: Flyer[];
@@ -169,6 +176,7 @@ export function subscribeBackend(
 
   const state: BackendState = {
     usersLoaded: false,
+    initialLoaded: false,
     users: {},
     posts: [],
     flyers: [],
@@ -204,7 +212,14 @@ export function subscribeBackend(
   const messagesByConv = new Map<string, Conversation['messages']>();
   const messageUnsubs = new Map<string, Unsubscribe>();
 
+  const loadedKeys = new Set<string>();
+  const requiredKeys = meUid
+    ? ['users', 'posts', 'coletivos', 'flyers', 'following', 'followRequested',
+       'likes', 'reposts', 'saves', 'blocked', 'hiddenFrom']
+    : ['users', 'posts', 'coletivos', 'flyers'];
+
   const emit = () => {
+    state.initialLoaded = requiredKeys.every((k) => loadedKeys.has(k));
     state.posts = rawPosts
       .map((p) => ({
         ...p,
@@ -254,12 +269,14 @@ export function subscribeBackend(
   const watch = (
     q: Parameters<typeof onSnapshot>[0],
     handler: (snap: { docs: { id: string; data: () => DocumentData }[] }) => void,
+    key?: string,
   ) => {
     unsubs.push(
       onSnapshot(
         q as never,
         (snap: { docs: { id: string; data: () => DocumentData }[] }) => {
           anySnapshot = true;
+          if (key) loadedKeys.add(key);
           handler(snap);
           emit();
         },
@@ -273,7 +290,7 @@ export function subscribeBackend(
     state.users = Object.fromEntries(
       snap.docs.map((d) => [d.id, { uid: d.id, ...(d.data() as Omit<UserProfile, 'uid'>) }]),
     );
-  });
+  }, 'users');
   watch(query(collection(firestore, 'posts'), orderBy('createdAt', 'desc'), limit(200)), (snap) => {
     rawPosts = snap.docs.map((d) => {
       const data = d.data();
@@ -285,7 +302,7 @@ export function subscribeBackend(
         createdLabel: timeLabelFromMillis(createdMs),
       };
     });
-  });
+  }, 'posts');
   watch(query(collectionGroup(firestore, 'comments'), orderBy('createdAt', 'asc')), (snap) => {
     commentsByPost = new Map();
     for (const d of snap.docs) {
@@ -301,6 +318,7 @@ export function subscribeBackend(
     (snap) => {
       state.flyers = snap.docs.map((d) => ({ ...(d.data() as Omit<Flyer, 'id'>), id: d.id }));
     },
+    'flyers',
   );
   watch(collection(firestore, 'venues'), (snap) => {
     state.venues = snap.docs.map((d) => ({ ...(d.data() as Omit<Venue, 'id'>), id: d.id }));
@@ -311,7 +329,7 @@ export function subscribeBackend(
       id: d.id,
       memberUids: (d.data().memberUids as string[]) ?? [],
     }));
-  });
+  }, 'coletivos');
   watch(collection(firestore, 'playlists'), (snap) => {
     state.playlists = snap.docs.map((d) => ({ ...(d.data() as Omit<Playlist, 'id'>), id: d.id }));
   });
@@ -325,7 +343,7 @@ export function subscribeBackend(
   if (meUid) {
     const mine = (name: string) => collection(firestore, 'users', meUid, name);
     const idSet = (name: string, apply: (ids: Set<string>) => void) =>
-      watch(mine(name), (snap) => apply(new Set(snap.docs.map((d) => d.id))));
+      watch(mine(name), (snap) => apply(new Set(snap.docs.map((d) => d.id))), name);
     idSet('following', (ids) => (state.following = ids));
     idSet('likes', (ids) => (myLikes = ids));
     idSet('reposts', (ids) => (myReposts = ids));
@@ -339,6 +357,7 @@ export function subscribeBackend(
       (snap) => {
         state.followRequested = new Set(snap.docs.map((d) => d.data().targetUid as string));
       },
+      'followRequested',
     );
     watch(query(mine('notifications'), orderBy('createdAt', 'desc'), limit(100)), (snap) => {
       state.notifications = snap.docs.map((d) => {
