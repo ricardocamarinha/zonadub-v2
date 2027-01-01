@@ -4386,3 +4386,82 @@ html[data-theme='dark'] .zd-tiles-light .leaflet-tile {
   color: var(--yellow);
   border-color: var(--yellow);
 }
+
+/* ---------- Busca no form (editar perfil): lupa alinhada igual Biblioteca ---------- */
+.form label.search-field {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+  height: 44px;
+  margin-bottom: 0;
+  font-weight: 400;
+}
+.form label.search-field input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: none;
+  padding: 0;
+  outline: none;
+  font-size: 0.95rem;
+}
+.search-field > svg {
+  flex: none;
+}
+
+/* ---------- Salvar dentro do container da tune ---------- */
+.favorite-tune {
+  padding: 8px 6px 8px 12px;
+}
+.favorite-tune-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  text-align: left;
+  background: none;
+  border: 0;
+  padding: 0;
+  color: var(--text);
+  cursor: pointer;
+}
+.favorite-tune-main > svg {
+  color: var(--green);
+  flex: none;
+}
+.favorite-tune-save {
+  width: 40px;
+  align-self: stretch;
+  background: none;
+  border: 0;
+  border-radius: 10px;
+}
+.favorite-tune-save.is-saved {
+  border-color: transparent;
+}
+.library-row-save {
+  color: var(--muted);
+}
+.library-row-save.is-saved {
+  color: var(--yellow);
+}
+
+/* ---------- Todos os plays quadrados, pontas levemente arredondadas ---------- */
+.play-btn,
+.tune-preview-play,
+.library-bar-btn--play {
+  border-radius: 12px;
+}
+.round-btn--big.play-btn {
+  border-radius: 14px;
+}
+
+/* ---------- Samples com respiro das Sirenes ---------- */
+.sirens section[aria-label='Samples'] {
+  margin-top: 36px;
+}
+.sirens-samples-title {
+  margin-top: 0;
+}
