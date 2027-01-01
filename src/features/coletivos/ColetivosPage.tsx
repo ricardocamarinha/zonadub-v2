@@ -514,7 +514,7 @@ function ColetivoDetail({ coletivo }: { coletivo: Coletivo }) {
 
           {coletivoPosts.length === 0 && <p className="muted empty-note">Nenhum post ainda.</p>}
           {coletivoPosts.map((post) => (
-            <PostCard key={post.id} post={post} />
+            <PostCard key={post.id} post={post} showColetivoRole />
           ))}
         </>
       )}
