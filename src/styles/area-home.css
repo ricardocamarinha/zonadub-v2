@@ -1,0 +1,120 @@
+/* Área A — Home / criar / menu inferior / pesquisa.
+   Importado por BottomNav (sempre montado). Os seletores levam uma classe
+   a mais de propósito: este arquivo entra no bundle antes do global.css
+   (cadeia de imports do App), então a especificidade maior garante que
+   estas regras vençam sem editar o global.css. */
+
+/* ---------- Área de criar: 5 botões quadrados, iguais ---------- */
+section.create-bar {
+  align-items: center;
+}
+section.create-bar .composer-actions {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+  overflow: visible;
+}
+section.create-bar .composer-actions button.create-action {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  width: 100%;
+  min-width: 0;
+  aspect-ratio: 1 / 1;
+  padding: 6px 2px;
+  border-radius: 16px;
+  font-size: 0.78rem;
+  line-height: 1.1;
+  -webkit-tap-highlight-color: transparent;
+}
+section.create-bar .composer-actions button.create-action:focus:not(:focus-visible) {
+  outline: none;
+}
+section.create-bar .composer-actions button.create-action:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--green) 70%, transparent);
+  outline-offset: 2px;
+}
+
+/* ---------- Menu inferior: sem quadrado azul ao tocar ---------- */
+nav.bottom-nav .bottom-nav-item {
+  -webkit-tap-highlight-color: transparent;
+  -webkit-user-select: none;
+  user-select: none;
+  touch-action: manipulation;
+}
+nav.bottom-nav .bottom-nav-item:focus:not(:focus-visible) {
+  outline: none;
+  box-shadow: none;
+}
+nav.bottom-nav .bottom-nav-item:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--green) 65%, transparent);
+  outline-offset: -2px;
+}
+
+/* ---------- Flyers: zona sem flyer ---------- */
+.page--home .flyer-zone-empty {
+  margin: 14px 16px 20px;
+  padding: 20px 16px;
+  border-radius: 18px;
+  border: 1px solid color-mix(in srgb, var(--yellow) 35%, var(--border));
+  background: linear-gradient(
+    100deg,
+    color-mix(in srgb, var(--green) 24%, var(--surface)),
+    color-mix(in srgb, var(--yellow) 24%, var(--surface)) 52%,
+    color-mix(in srgb, var(--red) 22%, var(--surface))
+  );
+  color: var(--text);
+  text-align: center;
+  font-weight: 700;
+  font-size: 0.95rem;
+  line-height: 1.35;
+}
+.page--home .flyer-zone-empty small {
+  display: block;
+  margin-top: 3px;
+  font-weight: 500;
+  font-size: 0.82rem;
+  color: color-mix(in srgb, var(--text) 72%, transparent);
+}
+
+/* ---------- Pesquisa: recentes são itens, estilo Instagram ---------- */
+.search-dropdown .recent-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.search-dropdown .recent-row button.recent-item {
+  flex: 1;
+  min-width: 0;
+  -webkit-tap-highlight-color: transparent;
+}
+.search-dropdown .recent-row button.recent-item:focus:not(:focus-visible),
+.search-dropdown .recent-row .recent-remove:focus:not(:focus-visible) {
+  outline: none;
+}
+.search-dropdown .recent-row button.recent-item:focus-visible,
+.search-dropdown .recent-row .recent-remove:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--green) 65%, transparent);
+  outline-offset: -2px;
+}
+.search-dropdown .recent-remove {
+  flex: none;
+  color: var(--muted);
+  -webkit-tap-highlight-color: transparent;
+}
+.search-dropdown .recent-thumb-img {
+  width: 44px;
+  height: 44px;
+  flex: none;
+  border-radius: 12px;
+  object-fit: cover;
+  display: block;
+}
+.search-dropdown .recent-item .list-row-main strong,
+.search-dropdown .recent-item .list-row-main small {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

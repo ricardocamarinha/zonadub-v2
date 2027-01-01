@@ -1,0 +1,275 @@
+/* Área B — perfil/coletivos: editor de foto, carrosséis de sugestões.
+   Importado por PhotoEditor.tsx (e pelas páginas de perfil/coletivos). */
+
+/* ---------- Ícone de câmera (estilo Facebook) ---------- */
+.photo-edit-wrap {
+  position: relative;
+  display: inline-block;
+  line-height: 0;
+  flex: none;
+}
+.photo-camera-btn {
+  position: absolute;
+  right: -2px;
+  bottom: 2px;
+  z-index: 3;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--surface-2);
+  color: var(--text);
+  border: 2px solid var(--bg);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+  cursor: pointer;
+  padding: 0;
+}
+.photo-camera-btn:active {
+  transform: scale(0.94);
+}
+.photo-camera-btn--small {
+  width: 24px;
+  height: 24px;
+  right: -4px;
+  bottom: -2px;
+}
+/* No banner a câmera fica no canto inferior direito, sobre a foto. */
+.profile-banner .photo-camera-btn,
+.coletivo-banner .photo-camera-btn,
+.edit-banner-wrap .photo-camera-btn {
+  right: 12px;
+  bottom: 12px;
+  border-color: rgba(255, 255, 255, 0.85);
+}
+.edit-banner-wrap {
+  position: relative;
+}
+.profile-banner.is-editable,
+.coletivo-banner.is-editable,
+.edit-banner-preview.is-editable {
+  cursor: pointer;
+}
+.coletivo-banner.is-editable {
+  position: relative;
+}
+
+/* ---------- Folha de opções / editor de foto ---------- */
+.pe-options {
+  display: grid;
+  gap: 4px;
+}
+.pe-current {
+  justify-self: center;
+  background-size: cover;
+  background-position: center;
+  margin-bottom: 10px;
+}
+.pe-current--round {
+  width: 96px;
+  height: 96px;
+  border-radius: 50%;
+}
+.pe-current--banner {
+  width: 100%;
+  aspect-ratio: 3;
+  border-radius: 14px;
+}
+.pe-option {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  padding: 14px 10px;
+  border: none;
+  border-radius: 12px;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+.pe-option:hover,
+.pe-option:active {
+  background: var(--surface-2);
+}
+.pe-option--danger {
+  color: var(--red);
+}
+.pe-option:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.pe-confirm {
+  display: grid;
+  gap: 14px;
+  padding: 6px 2px;
+}
+.pe-confirm-actions,
+.pe-actions {
+  display: flex;
+  gap: 10px;
+}
+.pe-confirm-actions .btn,
+.pe-actions .btn {
+  flex: 1;
+}
+.pe-editor {
+  display: grid;
+  gap: 12px;
+  justify-items: center;
+}
+.pe-viewport {
+  position: relative;
+  width: 100%;
+  max-width: 380px;
+  overflow: hidden;
+  border-radius: 14px;
+  background: var(--surface-2);
+  touch-action: none;
+  cursor: grab;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.pe-viewport:active {
+  cursor: grabbing;
+}
+.pe-viewport--round {
+  border-radius: 50%;
+}
+.pe-viewport--wide {
+  max-width: none;
+}
+.pe-img {
+  position: absolute;
+  top: 0;
+  left: 0;
+  max-width: none;
+  pointer-events: none;
+}
+.pe-hint {
+  margin: 0;
+  text-align: center;
+}
+.pe-zoom {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  max-width: 380px;
+  font-weight: 600;
+  font-size: 0.9rem;
+}
+.pe-zoom input {
+  flex: 1;
+  accent-color: var(--green);
+}
+.pe-actions {
+  width: 100%;
+}
+.pe-error {
+  margin: 0;
+  color: var(--red);
+  font-size: 0.9rem;
+  text-align: center;
+}
+
+/* ---------- Carrosséis de sugestões (pessoas / coletivos) ---------- */
+.suggest-section {
+  padding: 14px 16px 6px;
+}
+.suggest-section--in-page {
+  padding-left: 0;
+  padding-right: 0;
+}
+.suggest-title {
+  font-size: 0.95rem;
+  font-weight: 700;
+  margin: 0 0 10px;
+}
+.suggest-carousel {
+  display: flex;
+  gap: 10px;
+  overflow-x: auto;
+  scroll-snap-type: x proximity;
+  margin: 0 -16px;
+  padding: 2px 16px 10px;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+.suggest-carousel::-webkit-scrollbar {
+  display: none;
+}
+.suggest-card {
+  position: relative;
+  flex: none;
+  width: 136px;
+  scroll-snap-align: start;
+  display: grid;
+  justify-items: center;
+  gap: 3px;
+  padding: 16px 12px 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  text-align: center;
+}
+.suggest-card-main {
+  display: grid;
+  justify-items: center;
+  gap: 3px;
+  width: 100%;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+  min-width: 0;
+}
+.suggest-card-name {
+  font-weight: 700;
+  font-size: 0.92rem;
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.suggest-card-sub {
+  color: var(--muted);
+  font-size: 0.82rem;
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.suggest-card-actions {
+  display: flex;
+  gap: 6px;
+  width: 100%;
+  margin-top: 8px;
+}
+.suggest-card-actions .btn {
+  flex: 1;
+  padding-left: 6px;
+  padding-right: 6px;
+}
+.suggest-dismiss {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  border: none;
+  border-radius: 50%;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+  padding: 0;
+}
+.suggest-dismiss:active {
+  background: var(--surface-2);
+}
