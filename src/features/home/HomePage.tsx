@@ -142,7 +142,7 @@ export function HomePage() {
             </button>
           ))}
         </div>
-        {/* Zona vazia: aviso reggae com atalho discreto para publicar
+        {/* Zona vazia: aviso verde com atalho discreto para publicar
             (mesmo fluxo do botão Flyer da área de criar, com créditos). */}
         {visibleFlyers.length > 0 ? (
           <div className="flyer-carousel">
