@@ -837,7 +837,7 @@ button.list-row:hover,
   align-items: center;
   gap: 10px;
   padding: 14px 16px 16px;
-  /* Sem risca aqui: a divisória é a .create-divider abaixo do criar. */
+  /* Sem risca aqui: a divisória (.create-divider) fica acima do criar. */
 }
 .composer-actions {
   flex: 1;
@@ -4159,14 +4159,37 @@ html[data-theme='dark'] .zd-tiles-light .leaflet-tile {
   }
 }
 
-/* ---------- Risquinha divisória abaixo do criar (Home e perfil) ---------- */
+/* ---------- Risquinha divisória acima do criar (Home e coletivo) ---------- */
 .create-divider {
   border-top: 1px solid var(--border);
 }
-/* A risquinha já separa o criar dos posts: o 1º post não repete a divisória. */
-.page--home .create-divider + section .post:first-child,
-.page--profile .create-divider + .post {
+/* Sem risquinha abaixo do criar (Home, perfil e coletivo): o 1º post
+   logo depois da área de criar não repete a borda de cima. */
+.create-bar + section .post:first-child,
+.create-bar + .post {
   border-top: none;
+}
+
+/* ---------- Coletivos: nome do coletivo e dos membros ---------- */
+/* Mesma fonte/grossura de "Flyers da Semana" (Archivo Black). */
+.coletivo-title-row h1 {
+  font-family: 'Archivo Black', 'Arial Black', Impact, system-ui, sans-serif;
+  font-weight: 400;
+  font-size: 1.22rem;
+  letter-spacing: 0.01em;
+}
+.coletivo-container .list-row-main strong,
+.suggest-card .suggest-card-name {
+  font-family: 'Archivo Black', 'Arial Black', Impact, system-ui, sans-serif;
+  font-weight: 400;
+  font-size: 0.92rem;
+  letter-spacing: 0.01em;
+}
+.coletivo-member-row .list-row-main strong {
+  font-family: 'Archivo Black', 'Arial Black', Impact, system-ui, sans-serif;
+  font-weight: 400;
+  font-size: 0.92rem;
+  letter-spacing: 0.01em;
 }
 
 /* ---------- Tela de carregamento centralizada no meio da tela ---------- */
