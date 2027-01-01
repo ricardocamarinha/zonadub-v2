@@ -184,10 +184,10 @@ export function HomePage() {
         )}
       </section>
 
-      {/* Área de criar nos dois lugares: aqui abaixo dos flyers e da
-          risquinha divisória, antes do feed, e no próprio perfil (aba
-          Posts), também abaixo da divisória. */}
-      <CreateBar dividerAbove />
+      {/* Área de criar nos dois lugares: aqui abaixo dos flyers, com a
+          risquinha divisória logo abaixo dela, antes do feed, e no
+          próprio perfil (aba Posts), também com a risquinha abaixo. */}
+      <CreateBar dividerBelow />
       <section aria-label="Feed da cena">
         {feed.map((post) => (
           <PostCard key={post.id} post={post} />
