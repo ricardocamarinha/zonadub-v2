@@ -2,9 +2,11 @@ import L from 'leaflet';
 
 /**
  * Tiles do mapa — padrão grátis e confiável, sem chave:
- * CARTO (dark_all/light_all, combina com o tema) → OpenStreetMap →
- * OpenStreetMap (subdomínios). Se `VITE_MAPTILER_KEY` estiver definida,
- * o MapTiler entra na frente e os gratuitos viram reserva.
+ * OpenStreetMap → OpenStreetMap (subdomínios) → OpenStreetMap HOT.
+ * (CARTO saiu: passou a devolver tile 200 com marca "API KEY REQUIRED",
+ * então o fallback por erro nunca disparava.) No tema escuro, o CSS
+ * escurece os tiles do OSM com filtro. Se `VITE_MAPTILER_KEY` estiver
+ * definida, o MapTiler entra na frente e os gratuitos viram reserva.
  *
  * Confiabilidade: só troca de provedor após erros seguidos sem nenhum
  * tile carregar (erro isolado/transitório não derruba o provedor bom);
@@ -30,22 +32,13 @@ function tileProviders(theme: 'dark' | 'light'): TileProvider[] {
   if (maptilerKey) {
     providers.push({
       url: `https://api.maptiler.com/maps/${dark ? 'dataviz-dark' : 'streets-v2'}/{z}/{x}/{y}.png?key=${maptilerKey}`,
-      options: { maxZoom: 20, attribution: '© MapTiler © OpenStreetMap' },
+      options: { maxZoom: 20, attribution: '© MapTiler © OpenStreetMap', className: 'zd-tiles-themed' },
     });
   }
   providers.push(
     {
-      url: `https://{s}.basemaps.cartocdn.com/${dark ? 'dark_all' : 'light_all'}/{z}/{x}/{y}{r}.png`,
-      options: {
-        maxZoom: 20,
-        maxNativeZoom: 20,
-        subdomains: 'abcd',
-        attribution: '© OpenStreetMap © CARTO',
-      },
-    },
-    {
       url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-      options: { maxZoom: 20, maxNativeZoom: 19, attribution: '© OpenStreetMap' },
+      options: { maxZoom: 20, maxNativeZoom: 19, attribution: '© OpenStreetMap', className: 'zd-tiles-light' },
     },
     {
       url: 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
@@ -54,6 +47,17 @@ function tileProviders(theme: 'dark' | 'light'): TileProvider[] {
         maxNativeZoom: 19,
         subdomains: 'abc',
         attribution: '© OpenStreetMap',
+        className: 'zd-tiles-light',
+      },
+    },
+    {
+      url: 'https://{s}.tile.openstreetmap.fr/hot/{z}/{x}/{y}.png',
+      options: {
+        maxZoom: 20,
+        maxNativeZoom: 19,
+        subdomains: 'abc',
+        attribution: '© OpenStreetMap © HOT',
+        className: 'zd-tiles-light',
       },
     },
   );
