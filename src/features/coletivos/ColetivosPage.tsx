@@ -39,12 +39,12 @@ function lastMessageLabel(conv: Conversation, meUid?: string): string {
 }
 
 function ConversationRow({ conv }: { conv: Conversation }) {
-  const { users, openConversation, me } = useApp();
+  const { users, openConversation, me, onlineUids } = useApp();
   const other = users[conv.otherUid];
   if (!other) return null;
   return (
     <button type="button" className="list-row" onClick={() => openConversation(conv.id)}>
-      <Avatar name={other.name} hue={other.bannerHue} photoUrl={other.photoUrl} size={46} />
+      <Avatar name={other.name} hue={other.bannerHue} photoUrl={other.photoUrl} size={46} online={onlineUids.has(other.uid)} />
       <span className="list-row-main">
         <strong>{other.name}</strong>
         <small className={conv.unread ? 'is-unread-text' : ''}>
@@ -132,7 +132,6 @@ function ColetivoDetail({ coletivo }: { coletivo: Coletivo }) {
     me,
     showToast,
   } = useApp();
-  const [onlineExpanded, setOnlineExpanded] = useState(false);
   const [showMembers, setShowMembers] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [memberMenu, setMemberMenu] = useState<UserProfile | null>(null);
@@ -168,9 +167,7 @@ function ColetivoDetail({ coletivo }: { coletivo: Coletivo }) {
       throw err;
     }
   };
-  const online = coletivo.onlineUids.map((uid) => users[uid]).filter(Boolean);
   const members = coletivo.memberUids.map((uid) => users[uid]).filter(Boolean);
-  const visibleOnline = onlineExpanded ? online : online.slice(0, 3);
   const coletivoPosts = posts.filter((p) => p.coletivoId === coletivo.id);
 
   const openSettings = () => {
@@ -440,14 +437,30 @@ function ColetivoDetail({ coletivo }: { coletivo: Coletivo }) {
           )}
         </span>
         <div>
-          <h1>
-            {coletivo.name}
-            {coletivo.isPrivate && (
-              <span className="coletivo-private-tag">
-                <LockIcon size={13} /> Privado
-              </span>
+          <div className="coletivo-title-row">
+            <h1>
+              {coletivo.name}
+              {coletivo.isPrivate && (
+                <span className="coletivo-private-tag">
+                  <LockIcon size={13} /> Privado
+                </span>
+              )}
+            </h1>
+            {/* Membro não tem botão "Participando": sair fica nas configurações. */}
+            {!isMember && me && (
+              <button
+                type="button"
+                className={`btn btn--small coletivo-join-btn ${coletivo.requestedByMe ? 'btn--ghost' : 'btn--primary'}`}
+                onClick={() => toggleJoinColetivo(coletivo.id)}
+              >
+                {coletivo.isPrivate
+                  ? coletivo.requestedByMe
+                    ? 'Solicitado'
+                    : 'Solicitar entrar'
+                  : 'Entrar'}
+              </button>
             )}
-          </h1>
+          </div>
           <p className="muted">{coletivo.description}</p>
           {canSeeContent ? (
             <button
@@ -462,20 +475,6 @@ function ColetivoDetail({ coletivo }: { coletivo: Coletivo }) {
             <span className="members-link">{coletivo.memberUids.length} membros</span>
           )}
         </div>
-        {/* Membro não tem botão "Participando": sair fica nas configurações. */}
-        {!isMember && me && (
-          <button
-            type="button"
-            className={`btn ${coletivo.requestedByMe ? 'btn--ghost' : 'btn--primary'}`}
-            onClick={() => toggleJoinColetivo(coletivo.id)}
-          >
-            {coletivo.isPrivate
-              ? coletivo.requestedByMe
-                ? 'Solicitado'
-                : 'Solicitar entrar'
-              : 'Entrar'}
-          </button>
-        )}
       </header>
 
       {!canSeeContent ? (
@@ -484,48 +483,6 @@ function ColetivoDetail({ coletivo }: { coletivo: Coletivo }) {
         </p>
       ) : (
         <>
-          <section aria-label="Quem está online" className="online-box">
-            <h2>
-              Online agora <span className="online-count">{online.length}</span>
-            </h2>
-            <div className="online-row">
-              {visibleOnline.map((user) => (
-                <span key={user.uid} className="online-person">
-                  <Avatar
-                    name={user.name}
-                    hue={user.bannerHue}
-                    photoUrl={user.photoUrl}
-                    size={32}
-                    online
-                    onClick={() => openProfile(user.uid)}
-                    label={`Abrir perfil de ${user.name} (online)`}
-                  />
-                  {onlineExpanded && <small>@{user.username}</small>}
-                </span>
-              ))}
-              {!onlineExpanded && online.length > 3 && (
-                <button
-                  type="button"
-                  className="online-more"
-                  onClick={() => setOnlineExpanded(true)}
-                  aria-label={`Ver todos os ${online.length} online`}
-                >
-                  +{online.length - 3}
-                </button>
-              )}
-              {online.length === 0 && <p className="muted">Ninguém online agora.</p>}
-            </div>
-            {onlineExpanded && online.length > 3 && (
-              <button
-                type="button"
-                className="btn btn--ghost btn--small"
-                onClick={() => setOnlineExpanded(false)}
-              >
-                Mostrar menos
-              </button>
-            )}
-          </section>
-
           <button type="button" className="composer" onClick={() => setCreateKind('post')}>
             <span>Postar no {coletivo.name}…</span>
           </button>
@@ -761,7 +718,7 @@ function ColetivoDetail({ coletivo }: { coletivo: Coletivo }) {
 }
 
 function ChatView({ conversationId }: { conversationId: string }) {
-  const { conversations, users, me, posts, openConversation, sendChatMessage, openProfile } =
+  const { conversations, users, me, posts, openConversation, sendChatMessage, openProfile, onlineUids } =
     useApp();
   const [text, setText] = useState('');
   const [keyboardOpen, setKeyboardOpen] = useState(false);
@@ -813,6 +770,7 @@ function ChatView({ conversationId }: { conversationId: string }) {
           hue={other.bannerHue}
           photoUrl={other.photoUrl}
           size={40}
+          online={onlineUids.has(other.uid)}
           onClick={() => openProfile(other.uid)}
         />
         <div>
@@ -924,13 +882,6 @@ function SuggestedColetivos() {
                     : 'Entrar'}
                 </button>
               )}
-              <button
-                type="button"
-                className="btn btn--ghost btn--small"
-                onClick={() => openColetivo(coletivo.id)}
-              >
-                Ver
-              </button>
             </div>
           </div>
         ))}
