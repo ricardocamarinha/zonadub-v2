@@ -155,7 +155,6 @@ export function HomePage() {
             {zone === 'Todas as zonas'
               ? 'Aguardando flyers dessa semana'
               : 'Aguardando flyers dessa zona'}
-            <small>Publique pelo botão Flyer aqui embaixo.</small>
           </p>
         )}
       </section>
