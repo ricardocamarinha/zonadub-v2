@@ -16,6 +16,7 @@ import { PlaylistCard } from '../../components/PlaylistUI';
 import { sortConversationsByLastActivity } from '../../lib/conversations';
 import { PhotoCameraButton, PhotoEditorSheet } from '../../components/PhotoEditor';
 import { uploadOrDataUrl } from '../../lib/upload';
+import { lightImageUrl } from '../../lib/media';
 import { isFirebaseConfigured } from '../../services/firebase/env';
 import {
   canExpelMember,
@@ -416,7 +417,7 @@ function ColetivoDetail({ coletivo }: { coletivo: Coletivo }) {
         }
         style={{
           backgroundImage: bannerUrl
-            ? `url(${bannerUrl})`
+            ? `url(${lightImageUrl(bannerUrl, 1200)})`
             : `linear-gradient(140deg, hsl(${coletivo.hue} 60% 34%), hsl(${(coletivo.hue + 80) % 360} 65% 18%))`,
         }}
       >
