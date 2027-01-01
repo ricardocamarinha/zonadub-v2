@@ -208,6 +208,7 @@ export function subscribeBackend(
     otherUid: string;
     updatedAt: number;
     lastReadMs: number;
+    otherLastReadMs: number;
   }[] = [];
   const messagesByConv = new Map<string, Conversation['messages']>();
   const messageUnsubs = new Map<string, Unsubscribe>();
@@ -279,6 +280,7 @@ export function subscribeBackend(
           updatedAt: c.updatedAt,
           updatedLabel: timeLabelFromMillis(c.updatedAt),
           messages,
+          otherLastReadMs: c.otherLastReadMs,
         };
       })
       .sort((a, b) => b.updatedAt - a.updatedAt);
@@ -411,7 +413,7 @@ export function subscribeBackend(
         audioUrl: d.data().audioUrl as string,
       }));
     });
-    watchLater(
+    watch(
       query(
         collection(firestore, 'conversations'),
         where('participantUids', 'array-contains', meUid),
@@ -426,6 +428,8 @@ export function subscribeBackend(
             otherUid: participants.find((uid) => uid !== meUid) ?? '',
             updatedAt: millis(data, 'updatedAt') ?? Date.now(),
             lastReadMs: millis(data, `lastRead_${meUid}`) ?? 0,
+            otherLastReadMs:
+              millis(data, `lastRead_${participants.find((uid) => uid !== meUid) ?? ''}`) ?? 0,
           };
         });
         // Assina as mensagens de cada conversa (e cancela as que sumiram).
@@ -946,7 +950,8 @@ export async function sendMessageDoc(
     { merge: true },
   );
   await batch.commit();
-  await notify(otherUid, meUid, 'message', `${myName} te mandou uma mensagem`, {
+  // Notificação é best-effort e não segura a entrega da mensagem.
+  void notify(otherUid, meUid, 'message', `${myName} te mandou uma mensagem`, {
     conversationId: convId,
   });
 }
