@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from 'react';
 import { nextId, useApp } from '../../app/store';
 import { flyerBackground } from '../../components/FlyerCard';
 import {
+  GearIcon,
   InstagramIcon,
   LocateIcon,
   MapPinIcon,
@@ -20,6 +21,7 @@ import { GeocodeError, geocodeAddress } from '../../lib/geocode';
 import { uploadOrDataUrl } from '../../lib/upload';
 import { isFirebaseConfigured } from '../../services/firebase/env';
 import type { Flyer, Venue, Zone } from '../../types';
+import '../../styles/area-map.css';
 
 const ZONES: Zone[] = ['Centro', 'Zona Sul', 'Zona Leste', 'Zona Oeste', 'Zona Norte'];
 
@@ -67,6 +69,7 @@ export default function MapPage() {
   const [selectedFlyer, setSelectedFlyer] = useState<Flyer | null>(null);
   const [now, setNow] = useState(() => new Date());
   const [registerOpen, setRegisterOpen] = useState(false);
+  const [mapSettingsOpen, setMapSettingsOpen] = useState(false);
   const dragStartY = useRef<number | null>(null);
   const myMarkerRef = useRef<L.CircleMarker | null>(null);
   const accuracyCircleRef = useRef<L.Circle | null>(null);
@@ -90,8 +93,11 @@ export default function MapPage() {
     if (!containerRef.current || mapRef.current) return;
     const map = L.map(containerRef.current, {
       zoomControl: false, // sem botões +/− (decisão do produto); zoom por gesto
-      attributionControl: true,
+      // Sem a caixa/prefixo padrão do Leaflet: só o crédito mínimo exigido
+      // pelos provedores (OSM/CARTO/MapTiler), discreto via area-map.css.
+      attributionControl: false,
     }).setView([-23.55, -46.63], 11);
+    L.control.attribution({ prefix: false, position: 'bottomleft' }).addTo(map);
 
     map.on('click', () => {
       setSelected(null);
@@ -146,8 +152,8 @@ export default function MapPage() {
       maxZoom: 20,
       subdomains: 'abcd',
       attribution: maptilerKey
-        ? '© MapTiler © OpenStreetMap contributors'
-        : '© OpenStreetMap contributors © CARTO',
+        ? '© MapTiler © OpenStreetMap'
+        : '© OpenStreetMap © CARTO',
     });
     // Se o provedor principal falhar (rede/VPN/bloqueio no aparelho),
     // troca para os tiles padrão do OpenStreetMap em vez de tela branca.
@@ -158,7 +164,7 @@ export default function MapPage() {
       layer.remove();
       const fallback = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
         maxZoom: 19,
-        attribution: '© OpenStreetMap contributors',
+        attribution: '© OpenStreetMap',
       });
       let fallbackErrors = 0;
       fallback.on('tileerror', () => {
@@ -291,8 +297,8 @@ export default function MapPage() {
     setLocationSharing(false);
   };
 
-  const activateLocation = async (center = true) => {
-    if (locating) return;
+  const activateLocation = async (center = true): Promise<boolean> => {
+    if (locating) return false;
     setLocating(true);
     try {
       if (Capacitor.isNativePlatform()) {
@@ -328,11 +334,22 @@ export default function MapPage() {
           },
         );
       }
+      return true;
     } catch {
       showToast('Não consegui acessar sua localização. Confira a permissão do aparelho.');
+      return false;
     } finally {
       setLocating(false);
     }
+  };
+
+  const toggleLocationFromSettings = async () => {
+    if (locationActive) {
+      stopLocation();
+      return;
+    }
+    // Ligou: fecha a folha pra pessoa ver o mapa recentralizado nela.
+    if (await activateLocation(true)) setMapSettingsOpen(false);
   };
 
   const recenterOnMe = () => {
@@ -366,7 +383,7 @@ export default function MapPage() {
         );
         return;
       }
-      // Com Firebase a foto sobe pro Storage; no demo segue data URL local.
+      // Foto sobe pelo Cloudinary.
       let photoUrl = venuePhoto;
       if (venuePhotoFile) {
         try {
@@ -405,6 +422,16 @@ export default function MapPage() {
     <div className="page page--map">
       <div ref={containerRef} className="map-canvas" aria-label="Mapa dos points de sound system" />
 
+      <button
+        type="button"
+        className="map-gear-btn"
+        onClick={() => setMapSettingsOpen(true)}
+        aria-label="Configurações do mapa"
+        aria-haspopup="dialog"
+      >
+        <GearIcon size={20} />
+      </button>
+
       {tilesFailed && (
         <p className="map-tiles-note" role="status">
           Sem conexão para carregar o mapa — os points continuam marcados.
@@ -418,7 +445,7 @@ export default function MapPage() {
       {me?.accountType === 'commercial' && !anySelected && (
         <button
           type="button"
-          className={`btn btn--primary map-register-btn${locationSharing ? ' map-register-btn--raised' : ''}`}
+          className="btn btn--primary map-register-btn"
           onClick={() => setRegisterOpen(true)}
         >
           + Cadastrar meu local
@@ -426,30 +453,18 @@ export default function MapPage() {
       )}
 
       {!anySelected && (
-        <div className="map-location-bar">
-          <button
-            type="button"
-            className={`map-location-btn${locationActive ? ' is-active' : ''}`}
-            onClick={() => (locationActive ? stopLocation() : void activateLocation(true))}
-            aria-pressed={locationActive}
-            disabled={locating}
-          >
-            {locating
-              ? 'Buscando sua localização…'
-              : locationActive
-                ? 'Localização ativada'
-                : 'Ativar minha localização'}
-          </button>
-          <button
-            type="button"
-            className="map-recenter-btn"
-            onClick={recenterOnMe}
-            aria-label="Recentralizar na minha localização"
-            disabled={locating}
-          >
-            <LocateIcon size={22} />
-          </button>
-        </div>
+        <button
+          type="button"
+          className={`map-recenter-btn${locationActive ? ' is-active' : ''}`}
+          onClick={recenterOnMe}
+          aria-label={
+            locationActive ? 'Recentralizar na minha localização' : 'Ativar minha localização'
+          }
+          title={locationActive ? 'Recentralizar' : 'Ativar minha localização'}
+          disabled={locating}
+        >
+          <LocateIcon size={22} />
+        </button>
       )}
 
       {selected && (
@@ -632,6 +647,59 @@ export default function MapPage() {
             <MapPinIcon size={17} /> Como chegar
           </a>
         </section>
+      )}
+
+      {mapSettingsOpen && (
+        <div
+          className="overlay"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Configurações do mapa"
+        >
+          <button
+            type="button"
+            className="overlay-backdrop"
+            onClick={() => setMapSettingsOpen(false)}
+            aria-label="Fechar"
+          />
+          <div className="sheet map-settings-sheet">
+            <span className="sheet-handle" aria-hidden="true" />
+            <header className="sheet-header">
+              <h2>Configurações do mapa</h2>
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={() => setMapSettingsOpen(false)}
+                aria-label="Fechar"
+              >
+                <XIcon size={20} />
+              </button>
+            </header>
+            <div className="switch-row map-settings-row">
+              <span>
+                <strong>Ativar localização</strong>
+                <small>
+                  {locating
+                    ? 'Buscando sua localização…'
+                    : locationActive
+                      ? 'Você aparece no mapa e quem te segue pode te ver'
+                      : 'Mostra você no mapa e acompanha seu movimento'}
+                </small>
+              </span>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={locationActive}
+                aria-label="Ativar localização"
+                className={`switch${locationActive ? ' is-on' : ''}`}
+                onClick={() => void toggleLocationFromSettings()}
+                disabled={locating}
+              >
+                <span />
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {registerOpen && (
