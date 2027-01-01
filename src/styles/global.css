@@ -3756,13 +3756,11 @@ button:active {
   transform-origin: left;
   background: linear-gradient(90deg, var(--green), var(--yellow) 50%, var(--red));
   background-size: 200% 100%;
-  animation:
-    loading-bar-grow 2.4s linear infinite,
-    loading-bar-flow 2.4s linear infinite;
-}
-@keyframes loading-bar-grow {
-  from { transform: scaleX(0); }
-  to { transform: scaleX(1); }
+  /* Preenchimento controlado pelo progresso real (scaleX inline): uma vez
+     até 100%, sem voltar. Só o degradê reggae flui de forma linear. */
+  transform: scaleX(0);
+  transition: transform 0.12s linear;
+  animation: loading-bar-flow 2.4s linear infinite;
 }
 @keyframes loading-bar-flow {
   from { background-position: 0% 50%; }
