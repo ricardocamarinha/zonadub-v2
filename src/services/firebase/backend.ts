@@ -74,6 +74,8 @@ export interface BackendState {
   coletivos: Coletivo[];
   /** Uids com presença online agora (bolinha verde nas fotos). */
   onlineUids: Set<string>;
+  /** Quem está digitando agora: uid -> conversa + epoch do último sinal. */
+  typingByUid: Record<string, { conversationId: string; atMs: number }>;
   conversations: Conversation[];
   notifications: AppNotification[];
   following: Set<string>;
@@ -182,6 +184,7 @@ export function subscribeBackend(
     venues: [],
     coletivos: [],
     onlineUids: new Set(),
+    typingByUid: {},
     conversations: [],
     notifications: [],
     following: new Set(),
@@ -201,12 +204,14 @@ export function subscribeBackend(
   let mySaves = new Set<string>();
   let rawColetivos: Omit<Coletivo, 'onlineUids' | 'joinedByMe' | 'requestedByMe'>[] = [];
   let onlineUids = new Set<string>();
+  let typingByUid: BackendState['typingByUid'] = {};
   let rawConversations: {
     id: string;
     otherUid: string;
     updatedAt: number;
     lastReadMs: number;
     otherLastReadMs: number;
+    deletedAtMs: number;
   }[] = [];
   const messagesByConv = new Map<string, Conversation['messages']>();
   const messageUnsubs = new Map<string, Unsubscribe>();
@@ -271,13 +276,20 @@ export function subscribeBackend(
         return p.authorUid === meUid || state.following.has(p.authorUid);
       });
     state.onlineUids = new Set(onlineUids);
+    state.typingByUid = typingByUid;
     state.coletivos = rawColetivos.map((c) => ({
       ...c,
       onlineUids: c.memberUids.filter((uid) => onlineUids.has(uid)),
       joinedByMe: meUid ? c.memberUids.includes(meUid) : false,
       requestedByMe: meUid ? (c.joinRequestUids ?? []).includes(meUid) : false,
     }));
+    const pinnedConvIds = new Set(
+      meUid ? (state.users[meUid]?.pinnedConversationIds ?? []) : [],
+    );
     state.conversations = rawConversations
+      // Conversa excluída por mim some até chegar mensagem nova depois
+      // da exclusão (aí ela volta, igual Instagram).
+      .filter((c) => !(c.deletedAtMs > 0 && c.deletedAtMs >= c.updatedAt))
       .map((c) => {
         const messages = messagesByConv.get(c.id) ?? [];
         return {
@@ -290,9 +302,13 @@ export function subscribeBackend(
           updatedLabel: timeLabelFromMillis(c.updatedAt),
           messages,
           otherLastReadMs: c.otherLastReadMs,
+          pinned: pinnedConvIds.has(c.id),
         };
       })
-      .sort((a, b) => b.updatedAt - a.updatedAt);
+      .sort(
+        (a, b) =>
+          Number(b.pinned ?? false) - Number(a.pinned ?? false) || b.updatedAt - a.updatedAt,
+      );
     onState({ ...state });
   };
   // Snapshots chegam em rajada na abertura: junta tudo num emit só por
@@ -402,6 +418,19 @@ export function subscribeBackend(
           })
           .map((d) => d.id),
       );
+      // Digitando: sinal gravado na presença (typingIn + typingAt). O
+      // cliente esconde sozinho quando o sinal envelhece (isTypingFresh).
+      typingByUid = {};
+      for (const d of snap.docs) {
+        const data = d.data();
+        const typingIn = data.typingIn as string | undefined;
+        if (!typingIn || d.id === meUid) continue;
+        // typingAt pendente (serverTimestamp local) = acabou de digitar.
+        const atMs = millis(data, 'typingAt') ?? Date.now();
+        if (Date.now() - atMs < 15_000) {
+          typingByUid[d.id] = { conversationId: typingIn, atMs };
+        }
+      }
     });
 
   if (meUid) {
@@ -473,6 +502,11 @@ export function subscribeBackend(
             lastReadMs: millis(data, `lastRead_${meUid}`) ?? 0,
             otherLastReadMs:
               millis(data, `lastRead_${participants.find((uid) => uid !== meUid) ?? ''}`) ?? 0,
+            // deletedAt_<eu> pendente (serverTimestamp local) = excluí agora.
+            deletedAtMs:
+              `deletedAt_${meUid}` in data
+                ? (millis(data, `deletedAt_${meUid}`) ?? Date.now())
+                : 0,
           };
         });
         // Assina as mensagens de cada conversa (e cancela as que sumiram).
@@ -992,7 +1026,13 @@ export async function ensureConversation(meUid: string, otherUid: string): Promi
 export async function sendMessageDoc(
   meUid: string,
   otherUid: string,
-  message: { text?: string; postId?: string; flyer?: Flyer; playlist?: Playlist },
+  message: {
+    text?: string;
+    postId?: string;
+    flyer?: Flyer;
+    playlist?: Playlist;
+    replyTo?: { id: string; senderUid: string; text: string };
+  },
   myName: string,
 ): Promise<void> {
   const firestore = requireDb();
@@ -1006,6 +1046,7 @@ export async function sendMessageDoc(
     { merge: true },
   );
   await batch.commit();
+  void bestEffort(() => setTypingDoc(meUid, null));
   // Mensagem NÃO gera notificação no sino: o aviso é a bolinha de não
   // lidas em Mensagens/Coletivos. (myName fica na assinatura p/ compat.)
   void myName;
@@ -1018,6 +1059,41 @@ export async function markConversationReadDoc(meUid: string, convId: string): Pr
     { [`lastRead_${meUid}`]: serverTimestamp() },
     { merge: true },
   );
+}
+
+/** Sinal de "digitando" na presença; null limpa (enviou/parou/saiu). */
+export async function setTypingDoc(uid: string, conversationId: string | null): Promise<void> {
+  const firestore = requireDb();
+  await setDoc(
+    doc(firestore, 'presence', uid),
+    conversationId
+      ? { online: true, typingIn: conversationId, typingAt: serverTimestamp() }
+      : { typingIn: deleteField(), typingAt: deleteField() },
+    { merge: true },
+  );
+}
+
+/** Exclui a conversa só pra mim: some da minha lista até mensagem nova. */
+export async function deleteConversationDoc(meUid: string, convId: string): Promise<void> {
+  const firestore = requireDb();
+  await setDoc(
+    doc(firestore, 'conversations', convId),
+    { [`deletedAt_${meUid}`]: serverTimestamp() },
+    { merge: true },
+  );
+}
+
+/** Exclui a própria mensagem: vira "Mensagem excluída" pros dois lados. */
+export async function deleteMessageDoc(convId: string, messageId: string): Promise<void> {
+  const firestore = requireDb();
+  await updateDoc(doc(firestore, 'conversations', convId, 'messages', messageId), {
+    deleted: true,
+    text: deleteField(),
+    postId: deleteField(),
+    flyer: deleteField(),
+    playlist: deleteField(),
+    replyTo: deleteField(),
+  });
 }
 
 /* ---------------- créditos (anúncio premiado) ---------------- */
