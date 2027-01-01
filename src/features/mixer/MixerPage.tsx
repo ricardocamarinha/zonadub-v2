@@ -890,7 +890,7 @@ export default function MixerPage() {
           return (
           <div
             key={tune.id}
-            className={`list-row list-row--static library-row${isCurrent ? ' is-playing' : ''}`}
+            className={`list-row list-row--static library-row library-row--${libraryTab}${isCurrent ? ' is-playing' : ''}`}
           >
             <button
               type="button"
