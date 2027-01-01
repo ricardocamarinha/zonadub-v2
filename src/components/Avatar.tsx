@@ -35,7 +35,10 @@ export function Avatar({ name, hue, photoUrl, size = 40, online, onClick, label 
         type="button"
         className="avatar"
         style={style}
-        onClick={onClick}
+        onClick={(e) => {
+          e.stopPropagation();
+          onClick();
+        }}
         aria-label={label ?? name}
       >
         {inner}

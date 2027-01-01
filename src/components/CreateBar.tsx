@@ -18,16 +18,16 @@ export function CreateBar({ coletivoId }: { coletivoId?: string }) {
       <Avatar name={me.name} hue={me.bannerHue} photoUrl={me.photoUrl} size={38} />
       <div className="composer-actions" role="group" aria-label="Criar publicação">
         <button type="button" className="create-action" onClick={() => open('text')}>
-          <TextIcon size={19} /> Texto
+          <TextIcon size={17} /> Texto
         </button>
         <button type="button" className="create-action" onClick={() => open('photo')}>
-          <ImageIcon size={19} /> Foto
+          <ImageIcon size={17} /> Foto
         </button>
         <button type="button" className="create-action" onClick={() => open('tune')}>
-          <MusicIcon size={19} /> Tune
+          <MusicIcon size={17} /> Tune
         </button>
         <button type="button" className="create-action" onClick={() => open('flyer')}>
-          <TicketIcon size={19} /> Flyer
+          <TicketIcon size={17} /> Flyer
         </button>
       </div>
     </section>

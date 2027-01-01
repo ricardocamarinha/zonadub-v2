@@ -187,6 +187,9 @@ export const PostCard = memo(function PostCard({ post }: { post: Post }) {
 
   const author = users[post.authorUid];
   const coletivo = post.coletivoId ? coletivos.find((c) => c.id === post.coletivoId) : undefined;
+  const pinnedColetivo = author?.pinnedColetivoId
+    ? coletivos.find((c) => c.id === author.pinnedColetivoId)
+    : undefined;
   if (!author) return null;
 
   const isFollowingAuthor = following.has(author.uid);
@@ -225,7 +228,16 @@ export const PostCard = memo(function PostCard({ post }: { post: Post }) {
             <button type="button" className="link-btn" onClick={() => openProfile(author.uid)}>
               {author.name}
             </button>
-            {coletivo && (
+            {pinnedColetivo && (
+              <ColetivoAvatar
+                name={pinnedColetivo.name}
+                hue={pinnedColetivo.hue}
+                photoUrl={pinnedColetivo.photoUrl || undefined}
+                size={24}
+                onClick={() => openColetivo(pinnedColetivo.id)}
+              />
+            )}
+            {coletivo && coletivo.id !== pinnedColetivo?.id && (
               <ColetivoAvatar
                 name={coletivo.name}
                 hue={coletivo.hue}
