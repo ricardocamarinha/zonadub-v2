@@ -4,25 +4,29 @@ import { ImageIcon, MusicIcon, TextIcon, TicketIcon } from './icons';
 
 /**
  * Área de criar publicação (avatar + Texto/Foto/Tune/Flyer, sem input).
- * Fica na Home abaixo dos Flyers da Semana e no próprio perfil (aba Posts).
+ * Fica na Home abaixo dos Flyers da Semana, no próprio perfil (aba Posts) e
+ * dentro de um coletivo do qual a pessoa é membro — nesse caso, com
+ * `coletivoId`, o que for criado posta no coletivo.
  */
-export function CreateBar() {
+export function CreateBar({ coletivoId }: { coletivoId?: string }) {
   const { me, setCreateKind } = useApp();
   if (!me) return null;
+  const open = (kind: 'text' | 'photo' | 'tune' | 'flyer') =>
+    setCreateKind(kind, coletivoId ?? null);
   return (
     <section aria-label="Criar publicação" className="create-bar">
       <Avatar name={me.name} hue={me.bannerHue} photoUrl={me.photoUrl} size={38} />
       <div className="composer-actions" role="group" aria-label="Criar publicação">
-        <button type="button" className="create-action" onClick={() => setCreateKind('text')}>
+        <button type="button" className="create-action" onClick={() => open('text')}>
           <TextIcon size={19} /> Texto
         </button>
-        <button type="button" className="create-action" onClick={() => setCreateKind('photo')}>
+        <button type="button" className="create-action" onClick={() => open('photo')}>
           <ImageIcon size={19} /> Foto
         </button>
-        <button type="button" className="create-action" onClick={() => setCreateKind('tune')}>
+        <button type="button" className="create-action" onClick={() => open('tune')}>
           <MusicIcon size={19} /> Tune
         </button>
-        <button type="button" className="create-action" onClick={() => setCreateKind('flyer')}>
+        <button type="button" className="create-action" onClick={() => open('flyer')}>
           <TicketIcon size={19} /> Flyer
         </button>
       </div>

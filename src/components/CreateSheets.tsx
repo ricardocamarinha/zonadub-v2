@@ -60,6 +60,7 @@ export function SimulatedAd({ onReward, onClose }: { onReward: () => void; onClo
 export function CreateSheets() {
   const {
     createKind,
+    createColetivoId,
     setCreateKind,
     composerDraft,
     setComposerDraft,
@@ -166,6 +167,29 @@ export function CreateSheets() {
   const publishFlyer = (flyer: Flyer) => {
     if (!spendCredits(FLYER_COST_CREDITS)) return false;
     addFlyer(flyer);
+    if (createColetivoId) {
+      // Criado de dentro do coletivo: o flyer também entra como post do grupo
+      // e a pessoa fica no coletivo vendo o post.
+      addPost({
+        id: nextId('post'),
+        authorUid: me.uid,
+        kind: 'flyer',
+        text: '',
+        flyer,
+        coletivoId: createColetivoId,
+        createdLabel: 'agora',
+        likeCount: 0,
+        likedByMe: false,
+        repostCount: 0,
+        repostedByMe: false,
+        savedByMe: false,
+        comments: [],
+        sentToColetivo: true,
+      });
+      showToast('Flyer publicado no coletivo!');
+      close();
+      return true;
+    }
     showToast('Flyer publicado nos Flyers da Semana!');
     close();
     setTab('home');
@@ -306,9 +330,12 @@ export function CreateSheets() {
                 mediaHue: me.bannerHue,
                 mediaLabel: postMedia?.name,
                 mediaUrl: postMedia?.url,
-                // Texto/foto/vídeo/tune vão sempre pro feed do próprio perfil;
-                // só o post genérico (de dentro de um coletivo) pode ir pro coletivo.
-                coletivoId: createKind === 'post' ? postColetivo || undefined : undefined,
+                // Criado de dentro de um coletivo posta no coletivo; senão,
+                // vai pro feed do próprio perfil.
+                coletivoId:
+                  createKind === 'post'
+                    ? postColetivo || undefined
+                    : createColetivoId || undefined,
                 createdLabel: 'agora',
                 likeCount: 0,
                 viewCount: kind === 'video' ? 0 : undefined,
@@ -322,7 +349,11 @@ export function CreateSheets() {
               setComposerDraft('');
               setPostMedia(null);
               close();
-              showToast('Publicado no seu perfil!');
+              showToast(
+                createKind !== 'post' && createColetivoId
+                  ? 'Publicado no coletivo!'
+                  : 'Publicado no seu perfil!',
+              );
             }}
           >
             {(createKind === 'photo' || createKind === 'video' || createKind === 'post') && (
@@ -400,6 +431,7 @@ export function CreateSheets() {
                   coverHue: me.bannerHue,
                   coverUrl: tuneCover?.url,
                 },
+                coletivoId: createColetivoId || undefined,
                 createdLabel: 'agora',
                 likeCount: 0,
                 likedByMe: false,
@@ -413,7 +445,7 @@ export function CreateSheets() {
               setTuneFile(null);
               setTuneCover(null);
               close();
-              showToast('Tune publicada no seu perfil!');
+              showToast(createColetivoId ? 'Tune publicada no coletivo!' : 'Tune publicada no seu perfil!');
             }}
           >
             <div className="tune-uploads">
