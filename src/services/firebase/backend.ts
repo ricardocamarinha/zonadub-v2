@@ -150,7 +150,22 @@ export function subscribeBackend(
 ): Unsubscribe {
   const firestore = requireDb();
   const unsubs: Unsubscribe[] = [];
-  const fail = () => onError('Sem conexão com o servidor. Confira sua internet.');
+  // Erro de listener não vira toast na hora: transitório (rede/VPN,
+  // cache persistente sincronizando) se resolve sozinho e o Firestore
+  // re-tenta. Só avisa uma vez, se nenhum snapshot tiver chegado em 10s
+  // (aí sim é problema real de conexão), sem spam a cada listener.
+  let anySnapshot = false;
+  let errorReported = false;
+  let errorTimer: number | undefined;
+  const fail = () => {
+    if (anySnapshot || errorReported || errorTimer) return;
+    errorTimer = window.setTimeout(() => {
+      if (!anySnapshot && !errorReported) {
+        errorReported = true;
+        onError('Sem conexão com o servidor. Confira sua internet.');
+      }
+    }, 10000);
+  };
 
   const state: BackendState = {
     usersLoaded: false,
@@ -244,6 +259,7 @@ export function subscribeBackend(
       onSnapshot(
         q as never,
         (snap: { docs: { id: string; data: () => DocumentData }[] }) => {
+          anySnapshot = true;
           handler(snap);
           emit();
         },
@@ -299,7 +315,7 @@ export function subscribeBackend(
   watch(collection(firestore, 'playlists'), (snap) => {
     state.playlists = snap.docs.map((d) => ({ ...(d.data() as Omit<Playlist, 'id'>), id: d.id }));
   });
-  watch(query(collection(firestore, 'presence'), where('online', '==', true)), (snap) => {
+  if (meUid) watch(query(collection(firestore, 'presence'), where('online', '==', true)), (snap) => {
     const cutoff = Date.now() - 90_000;
     onlineUids = new Set(
       snap.docs.filter((d) => (millis(d.data(), 'lastSeen') ?? 0) > cutoff).map((d) => d.id),
@@ -379,6 +395,7 @@ export function subscribeBackend(
               limit(300),
             ),
             (msgSnap) => {
+              anySnapshot = true;
               messagesByConv.set(
                 conv.id,
                 msgSnap.docs.map((d) => {
@@ -403,6 +420,7 @@ export function subscribeBackend(
   }
 
   return () => {
+    if (errorTimer) window.clearTimeout(errorTimer);
     unsubs.forEach((u) => u());
     messageUnsubs.forEach((u) => u());
   };
