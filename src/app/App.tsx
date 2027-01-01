@@ -4,6 +4,7 @@ import { Header } from '../components/Header';
 import { LibraryPlayerBar } from '../components/LibraryPlayer';
 import { HomePage } from '../features/home/HomePage';
 import { useSkeleton } from '../hooks/useSkeleton';
+import { CURIOSITIES } from '../data/curiosities';
 import { useApp } from './store';
 
 // Fora do caminho inicial: só a Home (primeira tela) entra no bundle de
@@ -54,6 +55,11 @@ function LazySheet({ open, component: Component }: { open: boolean; component: C
  * deslogado piscando para quem já está logado.
  */
 function SessionGate({ unavailable }: { unavailable: boolean }) {
+  // Uma curiosidade do blog a cada abertura: o tempo de carregar é o
+  // tempo de ler rapidinho. Sorteada uma vez por montagem da tela.
+  const [curiosity] = useState(
+    () => CURIOSITIES[Math.floor(Math.random() * CURIOSITIES.length)],
+  );
   return (
     <div className="app-shell">
       <main className="app-main">
@@ -77,8 +83,13 @@ function SessionGate({ unavailable }: { unavailable: boolean }) {
             </>
           ) : (
             <>
-              <div className="skeleton skeleton--line short" aria-hidden="true" />
-              <p className="auth-note">Carregando…</p>
+              <div className="loading-bar" aria-hidden="true">
+                <div className="loading-bar-fill" />
+              </div>
+              <div className="loading-curiosity">
+                <strong>{curiosity.title}</strong>
+                <p>{curiosity.text}</p>
+              </div>
             </>
           )}
         </div>

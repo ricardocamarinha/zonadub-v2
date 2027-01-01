@@ -288,12 +288,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
         .then(fn)
         .catch((err: unknown) => {
           const code = (err as { code?: string })?.code ?? '';
+          // Sem conexão a escrita fica na fila do cache persistente e
+          // sincroniza sozinha: não é erro para mostrar. Só permissão
+          // (acionável) e falha inesperada viram aviso.
+          if (code.includes('unavailable') || code.includes('network')) return;
           showToast(
             code.includes('permission-denied')
               ? 'O servidor recusou essa ação (permissão). Avisa o ZonaDub.'
-              : code.includes('unavailable') || code.includes('network')
-                ? 'Sem conexão: a ação fica na fila e sincroniza quando a internet voltar.'
-                : 'Não deu para salvar agora. Confira sua internet.',
+              : 'Não deu para salvar agora. Tenta de novo.',
           );
         });
     },
