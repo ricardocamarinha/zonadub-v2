@@ -573,13 +573,16 @@ button.list-row:hover {
 }
 .online-dot {
   position: absolute;
-  right: 0;
-  bottom: 0;
-  width: 13px;
-  height: 13px;
+  right: 1px;
+  bottom: 1px;
+  width: 30%;
+  min-width: 10px;
+  max-width: 16px;
+  aspect-ratio: 1;
   border-radius: 50%;
   background: var(--green);
   border: 2.5px solid var(--bg);
+  z-index: 1;
 }
 
 /* ---------- Home / flyers ---------- */
@@ -1432,44 +1435,11 @@ button.list-row:hover {
   font-size: 0.9rem;
   cursor: pointer;
   text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 .members-link:active {
   color: var(--text);
-}
-/* Online agora: sem fundo/caixa, menor, abaixo dos membros. */
-.online-box {
-  margin-bottom: 16px;
-}
-.online-box h2 {
-  font-size: 0.85rem;
-  margin-bottom: 8px;
-}
-.online-count {
-  color: var(--green);
-}
-.online-row {
-  display: flex;
-  gap: 8px;
-  align-items: flex-start;
-  flex-wrap: wrap;
-}
-.online-person {
-  display: grid;
-  justify-items: center;
-  gap: 4px;
-}
-.online-person small {
-  color: var(--muted);
-  font-size: 0.75rem;
-}
-.online-more {
-  width: 32px;
-  height: 32px;
-  font-size: 0.75rem;
-  border-radius: 50%;
-  font-weight: 900;
-  background: var(--surface-2);
-  border: 1px solid var(--border);
 }
 /* Conversa: ocupa exatamente a área visível abaixo do header fixo.
    Topo e caixa de mensagem fixos; só a lista de mensagens rola.
@@ -3677,4 +3647,77 @@ button.history-term:hover {
   font-size: 16px;
   line-height: 1;
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
+}
+
+
+/* ---------- Transições de toque/navegação (fluido e rápido) ---------- */
+.page {
+  animation: page-in 0.19s cubic-bezier(0.22, 0.61, 0.36, 1) both;
+}
+/* Chat/mapa têm transform/posicionamento próprios: só fade, sem deslocar. */
+.page--chat,
+.page--map {
+  animation: page-fade 0.19s ease both;
+}
+@keyframes page-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes page-in {
+  from {
+    opacity: 0;
+    transform: translateY(7px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+/* Feedback de toque sutil em tudo clicável, sem atrasar a ação. */
+button {
+  transition:
+    transform 0.12s ease,
+    opacity 0.12s ease,
+    background-color 0.15s ease,
+    color 0.15s ease;
+}
+button:active {
+  transform: scale(0.97);
+}
+.list-row:active,
+.suggest-card-main:active,
+.coletivo-member-main:active {
+  transform: scale(0.99);
+  opacity: 0.85;
+}
+@media (prefers-reduced-motion: reduce) {
+  .page {
+    animation: none;
+  }
+  button {
+    transition: none;
+  }
+  button:active {
+    transform: none;
+  }
+}
+
+/* Coletivo: nome e Entrar (menor) na mesma linha, alinhados. */
+.coletivo-title-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.coletivo-title-row h1 {
+  flex: 1;
+  min-width: 0;
+}
+.coletivo-join-btn {
+  flex: none;
+  padding: 6px 14px;
+  font-size: 0.85rem;
 }
