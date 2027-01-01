@@ -24,6 +24,7 @@ export interface UserProfile {
     audioUrl?: string; // arquivo enviado do celular / Storage (ou o áudio da favorita)
     fileName?: string; // nome do arquivo enviado, pra área de upload lembrar dele
     fileSize?: number;
+    startSec?: number; // início do trecho de 30s escolhido (estilo Instagram)
   };
   /** Locais fixos favoritados; alimentam o mini mapa pessoal do perfil. */
   favoriteVenueIds?: string[];
@@ -164,6 +165,7 @@ export interface ChatMessage {
   flyer?: Flyer; // flyer compartilhado na conversa (snapshot)
   playlist?: Playlist; // playlist compartilhada na conversa (snapshot)
   timeLabel: string;
+  createdMs?: number; // epoch p/ comparar com o "visto" do outro lado
 }
 
 export interface Conversation {
@@ -174,6 +176,8 @@ export interface Conversation {
   updatedAt: number;
   updatedLabel: string;
   messages: ChatMessage[];
+  /** Epoch da última leitura do OUTRO participante (visualizado ✓✓). */
+  otherLastReadMs?: number;
 }
 
 export type NotificationKind =
