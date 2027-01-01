@@ -3,6 +3,7 @@ import type { Conversation } from '../types';
 import {
   appendMessageToConversation,
   appendMessageToPerson,
+  mergeBackendConversations,
   sortConversationsByLastActivity,
 } from './conversations';
 
@@ -71,5 +72,31 @@ describe('ordenação das conversas', () => {
 
     expect(next[0].id).toBe('conv-luh');
     expect(next[0].updatedLabel).toBe('agora');
+  });
+});
+
+describe('merge otimista com snapshot do backend', () => {
+  const local: Conversation[] = [
+    {
+      id: 'c1', otherUid: 'marina', unread: 0, updatedAt: 1000, updatedLabel: 'agora',
+      messages: [{ id: 'local-1', senderUid: 'eu', text: 'oi', timeLabel: 'agora', createdMs: 1000 }],
+    },
+  ];
+  it('mensagem otimista não some antes do servidor confirmar', () => {
+    const backend: Conversation[] = [
+      { id: 'c1', otherUid: 'marina', unread: 0, updatedAt: 900, updatedLabel: '10:00', messages: [] },
+    ];
+    const merged = mergeBackendConversations(local, backend, 'eu');
+    expect(merged[0].messages.map((m) => m.id)).toEqual(['local-1']);
+  });
+  it('não duplica quando o servidor devolve a mesma mensagem', () => {
+    const backend: Conversation[] = [
+      {
+        id: 'c1', otherUid: 'marina', unread: 0, updatedAt: 1100, updatedLabel: 'agora',
+        messages: [{ id: 'srv-1', senderUid: 'eu', text: 'oi', timeLabel: 'agora', createdMs: 1050 }],
+      },
+    ];
+    const merged = mergeBackendConversations(local, backend, 'eu');
+    expect(merged[0].messages.map((m) => m.id)).toEqual(['srv-1']);
   });
 });
