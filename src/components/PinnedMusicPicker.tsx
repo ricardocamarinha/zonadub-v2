@@ -168,7 +168,7 @@ export function PinnedMusicPicker({
         </span>
         <button
           type="button"
-          className="round-btn round-btn--accent"
+          className="round-btn round-btn--accent play-btn"
           onClick={togglePreview}
           aria-label={playing ? 'Pausar prévia' : 'Ouvir trecho'}
         >

@@ -86,7 +86,7 @@ export function LibraryPlayerCard({
         </button>
         <button
           type="button"
-          className="round-btn round-btn--big round-btn--accent library-player-play"
+          className="round-btn round-btn--big round-btn--accent library-player-play play-btn"
           aria-label={player.playing ? 'Pausar' : 'Tocar'}
           disabled={!preview}
           onClick={toggle}
@@ -209,7 +209,7 @@ export function LibraryPlayerBar() {
       </button>
       <button
         type="button"
-        className="library-bar-btn library-bar-btn--play"
+        className="library-bar-btn library-bar-btn--play play-btn"
         aria-label={player.playing ? 'Pausar' : 'Tocar'}
         disabled={leaving}
         onClick={player.togglePlay}

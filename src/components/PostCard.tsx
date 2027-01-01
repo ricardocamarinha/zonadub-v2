@@ -125,7 +125,7 @@ export function TuneMiniPlayer({ tune }: { tune: Tune }) {
       <div className="tune-player-actions">
         <button
           type="button"
-          className="round-btn round-btn--accent tune-play-btn"
+          className="round-btn round-btn--accent tune-play-btn play-btn"
           onClick={toggle}
           aria-label={playing ? `Pausar ${tune.title}` : `Tocar ${tune.title}`}
         >

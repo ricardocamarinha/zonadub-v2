@@ -781,7 +781,7 @@ export function CreateSheets() {
                   <div className="tune-preview-times">
                     <button
                       type="button"
-                      className="tune-preview-play"
+                      className="tune-preview-play play-btn"
                       onClick={togglePreview}
                       aria-label={previewPlaying ? 'Pausar prévia' : 'Tocar prévia'}
                     >
