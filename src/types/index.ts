@@ -142,8 +142,18 @@ export interface Coletivo {
   /** Banner do topo da página do coletivo; sem ele, gradiente da cor do coletivo. */
   bannerUrl?: string;
   memberUids: string[];
+  /** Grupo privado: entrar exige solicitação aprovada pelo dono/admin. */
+  isPrivate?: boolean;
+  /** Administradores: aprovam solicitações e podem expulsar membro comum. */
+  adminUids?: string[];
+  /** Cargo personalizado (só o nome, ex. "Selector"), por uid. Só o dono define. */
+  customRoles?: Record<string, string>;
+  /** Uids aguardando aprovação para entrar (grupo privado). */
+  joinRequestUids?: string[];
   onlineUids: string[];
   joinedByMe: boolean;
+  /** Eu já solicitei entrar (grupo privado); derivado no backend. */
+  requestedByMe?: boolean;
 }
 
 export interface ChatMessage {
