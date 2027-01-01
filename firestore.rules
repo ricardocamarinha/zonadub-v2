@@ -23,6 +23,10 @@ rules_version = '2';
 //   inflar repetindo a escrita; a regra só limita o passo e o sinal.
 // - Notificações: qualquer logado cria na caixa de outro (actorUid próprio),
 //   então spam de notificação é possível nesta fase.
+// - Coletivo privado: leitura de posts continua pública aqui (mesma
+//   limitação acima); o cliente esconde de não-membros e a regra de create
+//   barra postar em coletivo privado sem ser membro. Cargos/solicitações/
+//   expulsão são validados por papel nas regras do coletivo.
 // - Aceitar solicitação de follow ainda não é possível só com estas regras:
 //   quem escreve followers/{eu} no doc do outro é o seguidor, não o dono.
 //   O aceite pelo dono entra junto com Functions (ou revisão desta regra).
@@ -48,16 +52,22 @@ service cloud.firestore {
       return !(field in changedKeys())
         || (delta(field) in [1, -1] && request.resource.data.get(field, 0) >= 0);
     }
-    // Entrar/sair de coletivo: memberUids muda só com o próprio uid.
-    function memberToggleOk() {
-      let oldMembers = resource.data.get('memberUids', []).toSet();
-      let newMembers = request.resource.data.get('memberUids', []).toSet();
-      return (newMembers.difference(oldMembers).hasOnly([request.auth.uid])
-          && oldMembers.difference(newMembers).size() == 0
-          && newMembers.size() == oldMembers.size() + 1)
-        || (oldMembers.difference(newMembers).hasOnly([request.auth.uid])
-          && newMembers.difference(oldMembers).size() == 0
-          && newMembers.size() == oldMembers.size() - 1);
+
+    // Coletivos: papéis e conjuntos de membros/cargos/solicitações.
+    function isColetivoOwner() {
+      return signedIn() && resource.data.ownerUid == request.auth.uid;
+    }
+    function isColetivoAdmin() {
+      return signedIn() && request.auth.uid in resource.data.get('adminUids', []);
+    }
+    function oldSet(field) { return resource.data.get(field, []).toSet(); }
+    function newSet(field) { return request.resource.data.get(field, []).toSet(); }
+    // customRoles: só removidas as chaves de `allowed` (nada adicionado/alterado).
+    function customRolesOnlyRemoved(allowed) {
+      let oldRoles = resource.data.get('customRoles', {});
+      let newRoles = request.resource.data.get('customRoles', {});
+      return newRoles.diff(oldRoles).affectedKeys().hasOnly(allowed)
+        && newRoles.keys().toSet().difference(oldRoles.keys().toSet()).size() == 0;
     }
     function isParticipant(dbName, conversationId) {
       return signedIn()
@@ -182,6 +192,11 @@ service cloud.firestore {
       allow read: if true;
       allow create: if signedIn()
         && request.resource.data.authorUid == request.auth.uid
+        // Post em coletivo privado: só membro (coletivo público/feed livre).
+        && (!('coletivoId' in request.resource.data)
+          || request.resource.data.coletivoId == null
+          || get(/databases/$(database)/documents/coletivos/$(request.resource.data.coletivoId)).data.get('isPrivate', false) != true
+          || request.auth.uid in get(/databases/$(database)/documents/coletivos/$(request.resource.data.coletivoId)).data.get('memberUids', []))
         && request.resource.data.get('likeCount', 0) == 0
         && request.resource.data.get('repostCount', 0) == 0
         && request.resource.data.get('viewCount', 0) == 0
@@ -221,14 +236,55 @@ service cloud.firestore {
       allow create: if signedIn()
         && request.resource.data.ownerUid == request.auth.uid
         && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)/meta/coletivo).data.coletivoId == coletivoId;
-      // Dono edita tudo menos ownerUid.
+      // Dono edita tudo menos ownerUid (nome, descrição, foto/banner,
+      // privacidade, cargos, aprovar/recusar, expulsar).
+      allow update: if isColetivoOwner() && noChanged(['ownerUid']);
+      // Entrar direto: só coletivo público, só com o próprio uid.
       allow update: if signedIn()
-        && resource.data.ownerUid == request.auth.uid
-        && noChanged(['ownerUid']);
-      // Membro/não-membro logado: só entrar/sair (memberUids com o próprio uid).
-      allow update: if signedIn()
+        && resource.data.get('isPrivate', false) != true
         && onlyChanged(['memberUids'])
-        && memberToggleOk();
+        && newSet('memberUids').difference(oldSet('memberUids')).hasOnly([request.auth.uid])
+        && oldSet('memberUids').difference(newSet('memberUids')).size() == 0;
+      // Solicitar entrar / cancelar: só coletivo privado, só o próprio uid
+      // em joinRequestUids, sem já ser membro.
+      allow update: if signedIn()
+        && resource.data.get('isPrivate', false) == true
+        && !(request.auth.uid in resource.data.get('memberUids', []))
+        && onlyChanged(['joinRequestUids'])
+        && ((newSet('joinRequestUids').difference(oldSet('joinRequestUids')).hasOnly([request.auth.uid])
+            && oldSet('joinRequestUids').difference(newSet('joinRequestUids')).size() == 0)
+          || (oldSet('joinRequestUids').difference(newSet('joinRequestUids')).hasOnly([request.auth.uid])
+            && newSet('joinRequestUids').difference(oldSet('joinRequestUids')).size() == 0));
+      // Sair do grupo (membro/admin, nunca o dono): remove só a si de
+      // membros/admins/solicitações e apaga o próprio cargo personalizado.
+      allow update: if signedIn()
+        && resource.data.ownerUid != request.auth.uid
+        && onlyChanged(['memberUids', 'adminUids', 'joinRequestUids', 'customRoles'])
+        && oldSet('memberUids').difference(newSet('memberUids')).hasOnly([request.auth.uid])
+        && newSet('memberUids').difference(oldSet('memberUids')).size() == 0
+        && oldSet('adminUids').difference(newSet('adminUids')).hasOnly([request.auth.uid])
+        && newSet('adminUids').difference(oldSet('adminUids')).size() == 0
+        && oldSet('joinRequestUids').difference(newSet('joinRequestUids')).hasOnly([request.auth.uid])
+        && newSet('joinRequestUids').difference(oldSet('joinRequestUids')).size() == 0
+        && customRolesOnlyRemoved([request.auth.uid]);
+      // Administrador modera: aprova solicitação (novo membro só vindo de
+      // joinRequestUids), recusa (só remove solicitação) e expulsa membro
+      // comum (nunca dono, outro admin ou a si). Não dá/remove cargo.
+      allow update: if isColetivoAdmin()
+        && resource.data.ownerUid != request.auth.uid
+        && onlyChanged(['memberUids', 'adminUids', 'joinRequestUids', 'customRoles'])
+        && resource.data.ownerUid in request.resource.data.get('memberUids', [])
+        && request.auth.uid in request.resource.data.get('memberUids', [])
+        && newSet('memberUids').difference(oldSet('memberUids'))
+             .difference(oldSet('joinRequestUids')).size() == 0
+        && !oldSet('memberUids').difference(newSet('memberUids'))
+             .hasAny(resource.data.get('adminUids', []))
+        && newSet('joinRequestUids').difference(oldSet('joinRequestUids')).size() == 0
+        && newSet('adminUids').difference(oldSet('adminUids')).size() == 0
+        && oldSet('adminUids').difference(newSet('adminUids'))
+             .difference(oldSet('memberUids').difference(newSet('memberUids'))).size() == 0
+        && customRolesOnlyRemoved(
+             oldSet('memberUids').difference(newSet('memberUids')));
       allow delete: if signedIn() && resource.data.ownerUid == request.auth.uid;
     }
 
