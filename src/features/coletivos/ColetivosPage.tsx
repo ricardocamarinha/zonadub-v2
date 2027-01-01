@@ -232,9 +232,8 @@ function ColetivoDetail({ coletivo }: { coletivo: Coletivo }) {
                 />
                 <span className="list-row-main">
                   <strong>{user.name}</strong>
-                  <small>
-                    @{user.username}
-                    {role ? ` • ${role}` : ''}
+                  <small className="coletivo-member-role">
+                    {role} • @{user.username}
                   </small>
                 </span>
               </button>
