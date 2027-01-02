@@ -38,6 +38,8 @@ import {
 import { PlaylistCover } from '../../components/PlaylistUI';
 import { LibraryPlayerCard } from '../../components/LibraryPlayer';
 import { UploadArea } from '../../components/UploadArea';
+import { VertenteChip, VertenteFilter } from '../../components/Vertente';
+import type { Vertente } from '../../lib/vertentes';
 
 function fileBaseName(file: File): string {
   return file.name.replace(/\.[^.]+$/, '').trim() || 'Sem título';
@@ -622,6 +624,7 @@ export default function MixerPage() {
   const [selectedPlaylistId, setSelectedPlaylistId] = useState<string | null>(null);
   const [confirmDeletePlaylist, setConfirmDeletePlaylist] = useState(false);
   const [query, setQuery] = useState('');
+  const [vertente, setVertente] = useState<Vertente | null>(null);
 
   const visiblePlaylists = playlists.filter(
     (pl) => pl.ownerUid === me?.uid || savedPlaylistIds.has(pl.id),
@@ -643,8 +646,12 @@ export default function MixerPage() {
           : recommendedTunes;
     const unique = [...new Map(source.map((t) => [t.id, t])).values()].filter((t) => t.audioUrl);
     const q = normalizeSearch(query);
-    return unique.filter((t) => !q || normalizeSearch(`${t.title} ${t.artist}`).includes(q));
-  }, [libraryTab, selectedPlaylist, savedTunes, recommendedTunes, query]);
+    return unique.filter(
+      (t) =>
+        (!vertente || t.vertente === vertente) &&
+        (!q || normalizeSearch(`${t.title} ${t.artist} ${t.vertente ?? ''}`).includes(q)),
+    );
+  }, [libraryTab, selectedPlaylist, savedTunes, recommendedTunes, query, vertente]);
 
   const loadOnDeck = (deck: 'A' | 'B', tune: Tune) => {
     if (deck === 'A') setDeckA(tune);
@@ -863,15 +870,18 @@ export default function MixerPage() {
         )}
 
         {libraryTab !== 'playlists' && (
-          <label className="search-field">
-            <SearchIcon size={18} />
-            <input
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Buscar tune…"
-              aria-label="Buscar tune na biblioteca"
-            />
-          </label>
+          <>
+            <label className="search-field">
+              <SearchIcon size={18} />
+              <input
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Buscar tune…"
+                aria-label="Buscar tune na biblioteca"
+              />
+            </label>
+            <VertenteFilter value={vertente} onChange={setVertente} />
+          </>
         )}
         {(libraryTab !== 'playlists' || selectedPlaylist) &&
           library.map((tune, tuneIndex) => {
@@ -921,7 +931,10 @@ export default function MixerPage() {
                     </span>
                   )}
                   <span className="list-row-main">
-                    <strong>{tune.title}</strong>
+                    <span className="tune-title-row">
+                      <VertenteChip vertente={tune.vertente} />
+                      <strong>{tune.title}</strong>
+                    </span>
                     <small>
                       {isCurrent ? (libraryPlayer.playing ? 'Tocando agora • ' : 'Pausada • ') : ''}
                       {tune.artist} • {formatTime(tune.durationSec)}
@@ -991,9 +1004,11 @@ export default function MixerPage() {
 
         {library.length === 0 && libraryTab !== 'playlists' && (
           <p className="muted">
-            {libraryTab === 'saved'
-              ? 'Nenhuma tune salva ainda. Salva uma tune do feed pra ela aparecer aqui.'
-              : 'Nada pra você ainda. Quando o pessoal postar tunes, elas aparecem aqui.'}
+            {vertente
+              ? `Nenhuma tune de ${vertente} aqui. Toca na vertente de novo pra ver todas.`
+              : libraryTab === 'saved'
+                ? 'Nenhuma tune salva ainda. Salva uma tune do feed pra ela aparecer aqui.'
+                : 'Nada pra você ainda. Quando o pessoal postar tunes, elas aparecem aqui.'}
           </p>
         )}
         {libraryTab === 'playlists' && selectedPlaylist && library.length === 0 && (
