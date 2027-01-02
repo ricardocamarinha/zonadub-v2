@@ -14,14 +14,14 @@ import {
   XIcon,
 } from '../../components/icons';
 import { SharedFlyerCard } from '../../components/FlyerCard';
-import { PostCard } from '../../components/PostCard';
+import { PostCard, TuneMiniPlayer } from '../../components/PostCard';
 import { CreateBar } from '../../components/CreateBar';
 import { PlaylistCard } from '../../components/PlaylistUI';
 import { isTypingFresh, sortConversationsByLastActivity } from '../../lib/conversations';
 import { normalizeSearch } from '../../lib/format';
 import { PhotoCameraButton, PhotoEditorSheet } from '../../components/PhotoEditor';
 import { uploadOrDataUrl } from '../../lib/upload';
-import { lightImageUrl } from '../../lib/media';
+import { lightImageUrl, lightVideoUrl } from '../../lib/media';
 import { isFirebaseConfigured } from '../../services/firebase/env';
 import {
   canExpelMember,
@@ -30,7 +30,7 @@ import {
   coletivoRoleLabel,
   isColetivoAdmin,
 } from '../../lib/coletivoRoles';
-import type { ChatMessage, Coletivo, Conversation, UserProfile } from '../../types';
+import type { ChatMessage, Coletivo, Conversation, Post, UserProfile } from '../../types';
 import '../../styles/area-profile.css';
 
 function messageSnippet(message: ChatMessage): string {
@@ -986,6 +986,7 @@ function ChatView({ conversationId }: { conversationId: string }) {
     onlineUids,
     coletivos,
     openColetivo,
+    goToPost,
   } = useApp();
   const [text, setText] = useState('');
   const [keyboardOpen, setKeyboardOpen] = useState(false);
@@ -1131,9 +1132,10 @@ function ChatView({ conversationId }: { conversationId: string }) {
             sharedPostAuthor={
               message.postId
                 ? users[posts.find((post) => post.id === message.postId)?.authorUid ?? '']
-                    ?.username
                 : undefined
             }
+            onOpenSharedPost={() => message.postId && goToPost(message.postId)}
+            onOpenSharedAuthor={(uid) => openProfile(uid)}
             onReply={() => startReply(message)}
             onLongPress={() => setMenuMessage(message)}
           />
@@ -1268,6 +1270,86 @@ function ChatView({ conversationId }: { conversationId: string }) {
   );
 }
 
+
+/**
+ * Post compartilhado na conversa: conteúdo real (foto/vídeo, tune com
+ * capa+play, flyer, playlist, texto). Tocar no card abre o post;
+ * o @ do autor leva ao perfil. Botões internos (play, ouvir, mapa)
+ * não abrem o post.
+ */
+function SharedPostCard({
+  post,
+  author,
+  suppressClick,
+  onOpenPost,
+  onOpenAuthor,
+}: {
+  post: Post;
+  author?: UserProfile;
+  suppressClick: () => boolean;
+  onOpenPost: () => void;
+  onOpenAuthor: (uid: string) => void;
+}) {
+  return (
+    <div
+      className="shared-post-card"
+      role="button"
+      tabIndex={0}
+      aria-label="Abrir post compartilhado"
+      onClick={(e) => {
+        if (suppressClick()) return;
+        if ((e.target as HTMLElement).closest('button, input, a')) return;
+        onOpenPost();
+      }}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          onOpenPost();
+        }
+      }}
+    >
+      {post.playlist ? (
+        <PlaylistCard playlist={post.playlist} compact />
+      ) : post.flyer ? (
+        <SharedFlyerCard flyer={post.flyer} />
+      ) : post.tune ? (
+        <TuneMiniPlayer tune={post.tune} />
+      ) : post.kind === 'video' && post.mediaUrl ? (
+        <video
+          className="shared-post-media"
+          src={lightVideoUrl(post.mediaUrl) ?? post.mediaUrl}
+          controls
+          playsInline
+          preload="metadata"
+          onClick={(e) => e.stopPropagation()}
+        />
+      ) : post.mediaUrl ? (
+        <img
+          className="shared-post-media"
+          src={lightImageUrl(post.mediaUrl, 600) ?? post.mediaUrl}
+          alt={post.mediaLabel ?? 'Foto do post'}
+          loading="lazy"
+          decoding="async"
+        />
+      ) : null}
+      {post.text.trim() && <p className="shared-post-text">{post.text}</p>}
+      {author && (
+        <button
+          type="button"
+          className="shared-post-author"
+          onClick={(e) => {
+            e.stopPropagation();
+            if (!suppressClick()) onOpenAuthor(author.uid);
+          }}
+          aria-label={`Ver perfil de @${author.username}`}
+        >
+          Post de <strong>@{author.username}</strong>
+        </button>
+      )}
+    </div>
+  );
+}
+
 /**
  * Bolha da conversa: segurar abre Responder/Excluir; arrastar pra direita
  * responde direto (estilo Instagram). Citação da resposta fica acima.
@@ -1279,6 +1361,8 @@ function ChatBubble({
   authorName,
   sharedPost,
   sharedPostAuthor,
+  onOpenSharedPost,
+  onOpenSharedAuthor,
   onReply,
   onLongPress,
 }: {
@@ -1286,13 +1370,16 @@ function ChatBubble({
   mine: boolean;
   seen: boolean;
   authorName: (uid: string) => string;
-  sharedPost?: { playlist?: { name: string }; tune?: { title: string; artist: string }; mediaLabel?: string; text: string };
-  sharedPostAuthor?: string;
+  sharedPost?: Post;
+  sharedPostAuthor?: UserProfile;
+  onOpenSharedPost: () => void;
+  onOpenSharedAuthor: (uid: string) => void;
   onReply: () => void;
   onLongPress: () => void;
 }) {
   const [dragX, setDragX] = useState(0);
   const dragStart = useRef<{ x: number; y: number } | null>(null);
+  const pressAtRef = useRef(0);
   const longPress = useLongPress(onLongPress);
 
   return (
@@ -1301,6 +1388,7 @@ function ChatBubble({
       style={dragX ? { transform: `translateX(${dragX}px)`, transition: 'none' } : undefined}
       onPointerDown={(e) => {
         dragStart.current = { x: e.clientX, y: e.clientY };
+        pressAtRef.current = Date.now();
         longPress.handlers.onPointerDown(e);
       }}
       onPointerMove={(e) => {
@@ -1342,17 +1430,15 @@ function ChatBubble({
       ) : message.flyer ? (
         <SharedFlyerCard flyer={message.flyer} />
       ) : sharedPost ? (
-        <div className="shared-post">
-          <strong>
-            {sharedPost.playlist
-              ? `🎧 Playlist: ${sharedPost.playlist.name}`
-              : sharedPost.tune
-                ? `🎵 ${sharedPost.tune.title} — ${sharedPost.tune.artist}`
-                : (sharedPost.mediaLabel ?? 'Post compartilhado')}
-          </strong>
-          <p>{sharedPost.text}</p>
-          <small>Post de @{sharedPostAuthor}</small>
-        </div>
+        <SharedPostCard
+          post={sharedPost}
+          author={sharedPostAuthor}
+          suppressClick={() => Date.now() - pressAtRef.current > 400 || dragX > 8}
+          onOpenPost={onOpenSharedPost}
+          onOpenAuthor={onOpenSharedAuthor}
+        />
+      ) : message.postId ? (
+        <p className="chat-deleted-text">Post indisponível</p>
       ) : (
         <p>{message.text}</p>
       )}
