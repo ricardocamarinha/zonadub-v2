@@ -16,6 +16,7 @@ import {
 import { SharedFlyerCard } from '../../components/FlyerCard';
 import { PostCard, TuneMiniPlayer } from '../../components/PostCard';
 import { CreateBar } from '../../components/CreateBar';
+import { Sheet } from '../../components/Sheet';
 import { PlaylistCard } from '../../components/PlaylistUI';
 import { isTypingFresh, sortConversationsByLastActivity } from '../../lib/conversations';
 import { normalizeSearch } from '../../lib/format';
@@ -107,20 +108,13 @@ function LongPressSheet({
   onClose: () => void;
   children: React.ReactNode;
 }) {
+  // Folha genérica (portal no body): segurar conversa/coletivo/mensagem
+  // nasce dentro de linha/bolha com contenção — sem portal cortava igual
+  // ao editar publicação.
   return (
-    <div className="overlay" role="dialog" aria-modal="true" aria-label={title}>
-      <button type="button" className="overlay-backdrop" onClick={onClose} aria-label="Fechar" />
-      <div className="sheet">
-        <span className="sheet-handle" aria-hidden="true" />
-        <header className="sheet-header">
-          <h2>{title}</h2>
-          <button type="button" className="icon-btn" onClick={onClose} aria-label="Fechar">
-            <XIcon size={20} />
-          </button>
-        </header>
-        {children}
-      </div>
-    </div>
+    <Sheet title={title} onClose={onClose}>
+      {children}
+    </Sheet>
   );
 }
 
