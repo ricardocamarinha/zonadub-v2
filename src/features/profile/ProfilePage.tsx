@@ -28,6 +28,8 @@ import {
 } from '../../components/icons';
 import { CreateBar } from '../../components/CreateBar';
 import { PinnedMusicPicker } from '../../components/PinnedMusicPicker';
+import { VertenteChip, VertenteFilter } from '../../components/Vertente';
+import type { Vertente } from '../../lib/vertentes';
 import { PhotoCameraButton, PhotoEditorSheet } from '../../components/PhotoEditor';
 import { PostCard } from '../../components/PostCard';
 import { VinylDisc } from '../../components/VinylDisc';
@@ -416,6 +418,7 @@ export function ProfilePage({ viewingUid }: { viewingUid?: string }) {
   const [pinnedPlaying, setPinnedPlaying] = useState(false);
   const [pickerTune, setPickerTune] = useState<Tune | null>(null);
   const [paraVoceQuery, setParaVoceQuery] = useState('');
+  const [paraVoceVertente, setParaVoceVertente] = useState<Vertente | null>(null);
   const pinnedAudioRef = useRef<HTMLAudioElement | null>(null);
   const pinnedSynthRef = useRef<SynthTunePlayer | null>(null);
 
@@ -572,7 +575,10 @@ export function ProfilePage({ viewingUid }: { viewingUid?: string }) {
   // "Para você": mesma lista da Biblioteca — toda tune postada entra.
   const paraVoceTunes = recommendedTunes.filter((tune) => {
     const q = normalizeSearch(paraVoceQuery);
-    return !q || normalizeSearch(`${tune.title} ${tune.artist}`).includes(q);
+    return (
+      (!paraVoceVertente || tune.vertente === paraVoceVertente) &&
+      (!q || normalizeSearch(`${tune.title} ${tune.artist} ${tune.vertente ?? ''}`).includes(q))
+    );
   });
 
   // A pílula toca quando há áudio: arquivo enviado ou tune favoritada.
@@ -758,6 +764,7 @@ export function ProfilePage({ viewingUid }: { viewingUid?: string }) {
                 aria-label="Buscar tune no Para você"
               />
             </label>
+            <VertenteFilter value={paraVoceVertente} onChange={setParaVoceVertente} />
             {user.pinnedMusic?.title && (
               <button
                 type="button"
@@ -772,7 +779,7 @@ export function ProfilePage({ viewingUid }: { viewingUid?: string }) {
             )}
             {paraVoceTunes.length === 0 ? (
               <p className="muted">
-                {paraVoceQuery.trim()
+                {paraVoceQuery.trim() || paraVoceVertente
                   ? 'Nenhuma tune encontrada nessa busca.'
                   : 'Nenhuma tune postada ainda. Quando alguém postar uma tune, ela aparece aqui pra você fixar no perfil.'}
               </p>
@@ -783,10 +790,7 @@ export function ProfilePage({ viewingUid }: { viewingUid?: string }) {
                   const tunePost = posts.find((post) => post.tune?.id === tune.id);
                   const saved = Boolean(tunePost?.savedByMe);
                   return (
-                    <div
-                      key={tune.id}
-                      className={`favorite-tune${selected ? ' is-selected' : ''}`}
-                    >
+                    <div key={tune.id} className={`favorite-tune${selected ? ' is-selected' : ''}`}>
                       <button
                         type="button"
                         className="favorite-tune-main"
@@ -795,7 +799,10 @@ export function ProfilePage({ viewingUid }: { viewingUid?: string }) {
                       >
                         <VinylDisc coverUrl={tune.coverUrl} hue={tune.coverHue} size={40} />
                         <span className="list-row-main">
-                          <strong>{tune.title}</strong>
+                          <span className="tune-title-row">
+                            <VertenteChip vertente={tune.vertente} />
+                            <strong>{tune.title}</strong>
+                          </span>
                           <small>{tune.artist}</small>
                         </span>
                         {selected && <CheckIcon size={18} />}
@@ -805,7 +812,9 @@ export function ProfilePage({ viewingUid }: { viewingUid?: string }) {
                           type="button"
                           className={`favorite-tune-save${saved ? ' is-saved' : ''}`}
                           aria-pressed={saved}
-                          aria-label={saved ? `Remover ${tune.title} das salvas` : `Salvar ${tune.title}`}
+                          aria-label={
+                            saved ? `Remover ${tune.title} das salvas` : `Salvar ${tune.title}`
+                          }
                           onClick={() => toggleSave(tunePost.id)}
                         >
                           <BookmarkIcon size={18} />
