@@ -144,8 +144,16 @@ interface AppStore {
   addPost: (post: Post) => void;
   /** Exclui publicação própria de verdade (some do feed e do servidor). */
   deletePost: (postId: string) => void;
-  /** Edita publicação própria: legenda e, na tune, a capa. */
-  editPost: (postId: string, patch: { text: string; tuneCoverUrl?: string }) => void;
+  /** Edita publicação própria: legenda e, na tune, capa, nome e vertente. */
+  editPost: (
+    postId: string,
+    patch: {
+      text: string;
+      tuneCoverUrl?: string;
+      tuneTitle?: string;
+      tuneVertente?: string | null;
+    },
+  ) => void;
   addFlyer: (flyer: Flyer) => void;
   addColetivo: (coletivo: Coletivo) => void;
   toggleJoinColetivo: (id: string) => void;
@@ -804,10 +812,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
       editPost: (postId, patch) => {
         const target = posts.find((p) => p.id === postId);
         if (!target || !meUid || target.authorUid !== meUid) return;
-        const tune =
-          target.tune && patch.tuneCoverUrl
-            ? { ...target.tune, coverUrl: patch.tuneCoverUrl }
-            : target.tune;
+        const tune = target.tune
+          ? {
+              ...target.tune,
+              ...(patch.tuneCoverUrl ? { coverUrl: patch.tuneCoverUrl } : {}),
+              ...(patch.tuneTitle ? { title: patch.tuneTitle } : {}),
+              ...(patch.tuneVertente !== undefined ? { vertente: patch.tuneVertente } : {}),
+            }
+          : target.tune;
         patchPost(postId, (p) => ({ ...p, text: patch.text, tune }));
         backend((m) => m.updatePostDoc(postId, { text: patch.text, tune }));
       },
@@ -1222,9 +1234,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         const pinned = !current.includes(id);
         const next = pinned ? [id, ...current] : current.filter((x) => x !== id);
         updateMe({ pinnedConversationIds: next });
-        setConversations((prev) =>
-          prev.map((c) => (c.id === id ? { ...c, pinned } : c)),
-        );
+        setConversations((prev) => prev.map((c) => (c.id === id ? { ...c, pinned } : c)));
         showToast(pinned ? 'Conversa fixada no topo' : 'Conversa desafixada');
       },
       deleteConversation: (id) => {
