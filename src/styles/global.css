@@ -4762,3 +4762,62 @@ html[data-theme='dark'] .zd-tiles-light .leaflet-tile {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
+/* ---------- Rodada: input do chat quadrado + post compartilhado real ---------- */
+/* Input de mensagem e de comentário: quadrados, bordas levemente
+   arredondadas (buscas já eram quadradas). */
+.chat-form input {
+  border-radius: 14px;
+}
+.comment-form input {
+  border-radius: 12px;
+}
+/* Card do post compartilhado dentro da bolha: conteúdo real sobre
+   superfície própria (legível também na bolha verde). */
+.chat-bubble:has(.shared-post-card) {
+  width: min(320px, 86vw);
+}
+.shared-post-card {
+  display: grid;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 10px;
+  cursor: pointer;
+  text-align: left;
+}
+.shared-post-card .tune-player,
+.shared-post-card .playlist-card,
+.shared-post-card .shared-flyer {
+  width: 100%;
+  min-width: 0;
+  border: 0;
+  padding: 0;
+  background: transparent;
+}
+.shared-post-media {
+  width: 100%;
+  max-height: 300px;
+  object-fit: cover;
+  border-radius: 10px;
+  display: block;
+  background: #000;
+}
+.shared-post-text {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.shared-post-author {
+  justify-self: end;
+  padding: 2px 0;
+  color: var(--muted);
+  font-size: 0.8rem;
+  text-align: right;
+}
+.shared-post-author strong {
+  color: var(--green);
+}
