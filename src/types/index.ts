@@ -55,6 +55,7 @@ export interface Tune {
   audioUrl?: string; // arquivo enviado do celular / Storage
   coverHue: number;
   coverUrl?: string; // capa do disco enviada do celular / Storage; sem ela, vale o disco padrão do coverHue
+  vertente?: string | null; // vertente do reggae (Roots, Steppa…); uma por tune, opcional
 }
 
 export interface Playlist {
