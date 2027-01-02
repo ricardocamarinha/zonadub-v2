@@ -5,6 +5,7 @@ import { formatTime } from '../lib/format';
 import { shouldShowLibraryPlayerBar } from '../lib/libraryBar';
 import type { Tune } from '../types';
 import { VinylDisc } from './VinylDisc';
+import { VertenteChip } from './Vertente';
 import { NextIcon, PauseIcon, PlayIcon, PrevIcon, RepeatIcon, ShuffleIcon, XIcon } from './icons';
 
 /**
@@ -41,7 +42,10 @@ export function LibraryPlayerCard({
           spinning={player.playing}
         />
         <div className="library-player-info">
-          <strong>{preview?.title ?? 'Nenhuma tune aqui ainda'}</strong>
+          <span className="tune-title-row">
+            <VertenteChip vertente={preview?.vertente} />
+            <strong>{preview?.title ?? 'Nenhuma tune aqui ainda'}</strong>
+          </span>
           <small>
             {preview
               ? `${preview.artist}${isQueue && player.queueLabel ? ` • fila: ${player.queueLabel}` : ''}`
@@ -194,7 +198,10 @@ export function LibraryPlayerBar() {
           spinning={player.playing}
         />
         <span className="library-bar-text">
-          <strong>{renderedTune.title}</strong>
+          <span className="tune-title-row">
+            <VertenteChip vertente={renderedTune.vertente} />
+            <strong>{renderedTune.title}</strong>
+          </span>
           <small>{renderedTune.artist}</small>
         </span>
       </button>

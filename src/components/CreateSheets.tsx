@@ -10,6 +10,8 @@ import { uploadMedia, uploadLimitError } from '../lib/upload';
 import { embeddedCoverFile } from '../lib/audioCover';
 import { formatTime } from '../lib/format';
 import { VinylDisc } from './VinylDisc';
+import { VertenteChip, VertentePicker } from './Vertente';
+import type { Vertente } from '../lib/vertentes';
 import { ImageIcon, PauseIcon, PlayIcon } from './icons';
 import { claimAudioFocus, registerAudioFocus } from '../lib/audio';
 
@@ -148,9 +150,7 @@ export function CreateSheets() {
         if (createKindRef.current === null) clear();
         showToast(message);
       } catch (error) {
-        showToast(
-          error instanceof Error ? error.message : 'Não consegui publicar. Tenta de novo.',
-        );
+        showToast(error instanceof Error ? error.message : 'Não consegui publicar. Tenta de novo.');
         setCreateKind(reopenKind, targetColetivoId);
       } finally {
         window.setTimeout(() => setPublishing(null), 450);
@@ -202,6 +202,7 @@ export function CreateSheets() {
   // Capa local (embutida no arquivo ou escolhida no preview): sobe ao postar.
   const [tuneCover, setTuneCover] = useState<{ file: File; url: string } | null>(null);
   const [tuneDuration, setTuneDuration] = useState(0);
+  const [tuneVertente, setTuneVertente] = useState<Vertente | null>(null);
   const tuneCoverInputRef = useRef<HTMLInputElement | null>(null);
   // Preview da tune: play/pausa do arquivo escolhido, antes de postar.
   const previewAudioRef = useRef<HTMLAudioElement | null>(null);
@@ -531,7 +532,9 @@ export function CreateSheets() {
               e.preventDefault();
               if ((createKind === 'photo' || createKind === 'video') && !postMedia) {
                 showToast(
-                  createKind === 'photo' ? 'Escolha a foto para publicar.' : 'Escolha o vídeo para publicar.',
+                  createKind === 'photo'
+                    ? 'Escolha a foto para publicar.'
+                    : 'Escolha o vídeo para publicar.',
                 );
                 return;
               }
@@ -602,7 +605,9 @@ export function CreateSheets() {
                         ? 'image/*'
                         : 'image/*,video/*'
                   }
-                  kind={createKind === 'video' ? 'video' : createKind === 'photo' ? 'image' : 'media'}
+                  kind={
+                    createKind === 'video' ? 'video' : createKind === 'photo' ? 'image' : 'media'
+                  }
                   hint={createKind === 'video' ? 'Enviar vídeo' : 'Enviar foto'}
                   file={postMedia}
                   previewUrl={postMedia?.url}
@@ -640,11 +645,7 @@ export function CreateSheets() {
                 </select>
               </label>
             )}
-            <button
-              type="submit"
-              className="btn btn--primary btn--block"
-              disabled={submitting}
-            >
+            <button type="submit" className="btn btn--primary btn--block" disabled={submitting}>
               {submitting ? 'Publicando…' : 'Publicar'}
             </button>
           </form>
@@ -671,7 +672,15 @@ export function CreateSheets() {
                       )
                     : undefined;
                   const coverUrl = tuneCover
-                    ? await uploadBg(progress, 'Enviando capa', 'photos', tuneCover.file, true, 85, 97)
+                    ? await uploadBg(
+                        progress,
+                        'Enviando capa',
+                        'photos',
+                        tuneCover.file,
+                        true,
+                        85,
+                        97,
+                      )
                     : undefined;
                   progress('Publicando…', 97);
                   addPost({
@@ -689,6 +698,7 @@ export function CreateSheets() {
                       audioUrl,
                       coverHue: me.bannerHue,
                       coverUrl,
+                      vertente: tuneVertente ?? undefined,
                     },
                     coletivoId: coletivoId || undefined,
                     createdLabel: 'agora',
@@ -699,7 +709,9 @@ export function CreateSheets() {
                     savedByMe: true,
                     comments: [],
                   });
-                  return coletivoId ? 'Tune publicada no coletivo!' : 'Tune publicada no seu perfil!';
+                  return coletivoId
+                    ? 'Tune publicada no coletivo!'
+                    : 'Tune publicada no seu perfil!';
                 },
                 () => {
                   setTuneTitle('');
@@ -707,6 +719,7 @@ export function CreateSheets() {
                   setTuneFile(null);
                   setCoverFile(null);
                   setTuneDuration(0);
+                  setTuneVertente(null);
                 },
               );
             }}
@@ -736,6 +749,7 @@ export function CreateSheets() {
                 }}
               />
             </div>
+            {tuneFile && <VertentePicker value={tuneVertente} onChange={setTuneVertente} />}
             <label>
               Nome da tune
               <input value={tuneTitle} onChange={(e) => setTuneTitle(e.target.value)} required />
@@ -758,7 +772,12 @@ export function CreateSheets() {
                   aria-label={tuneCover ? 'Trocar capa do disco' : 'Adicionar capa do disco'}
                 >
                   {tuneCover ? (
-                    <VinylDisc coverUrl={tuneCover.url} hue={me.bannerHue} size={72} spinning={previewPlaying} />
+                    <VinylDisc
+                      coverUrl={tuneCover.url}
+                      hue={me.bannerHue}
+                      size={72}
+                      spinning={previewPlaying}
+                    />
                   ) : (
                     <>
                       <ImageIcon size={22} />
@@ -767,7 +786,10 @@ export function CreateSheets() {
                   )}
                 </button>
                 <div className="tune-preview-main">
-                  <strong>{tuneTitle.trim() || 'Tune sem título'}</strong>
+                  <span className="tune-title-row">
+                    <VertenteChip vertente={tuneVertente} />
+                    <strong>{tuneTitle.trim() || 'Tune sem título'}</strong>
+                  </span>
                   <small>{me.name}</small>
                   <div className="tune-preview-bar" aria-hidden="true">
                     <span
@@ -807,11 +829,7 @@ export function CreateSheets() {
                 />
               </div>
             )}
-            <button
-              type="submit"
-              className="btn btn--primary btn--block"
-              disabled={submitting}
-            >
+            <button type="submit" className="btn btn--primary btn--block" disabled={submitting}>
               {submitting ? 'Publicando…' : 'Postar tune'}
             </button>
           </form>
@@ -1033,10 +1051,10 @@ export function CreateSheets() {
               {submitting
                 ? 'Publicando…'
                 : geocoding
-                ? 'Buscando o endereço no mapa…'
-                : me.credits >= FLYER_COST_CREDITS
-                  ? `Publicar flyer (−${FLYER_COST_CREDITS} créditos)`
-                  : 'Assistir anúncio e publicar'}
+                  ? 'Buscando o endereço no mapa…'
+                  : me.credits >= FLYER_COST_CREDITS
+                    ? `Publicar flyer (−${FLYER_COST_CREDITS} créditos)`
+                    : 'Assistir anúncio e publicar'}
             </button>
             <button
               type="button"
@@ -1064,10 +1082,26 @@ export function CreateSheets() {
                   'coletivo',
                   async (progress) => {
                     const photoUrl = coletivoPhoto
-                      ? await uploadBg(progress, 'Enviando foto', 'photos', coletivoPhoto.file, true, 0, coletivoBanner ? 50 : 97)
+                      ? await uploadBg(
+                          progress,
+                          'Enviando foto',
+                          'photos',
+                          coletivoPhoto.file,
+                          true,
+                          0,
+                          coletivoBanner ? 50 : 97,
+                        )
                       : undefined;
                     const bannerUrl = coletivoBanner
-                      ? await uploadBg(progress, 'Enviando banner', 'photos', coletivoBanner.file, true, coletivoPhoto ? 50 : 0, 97)
+                      ? await uploadBg(
+                          progress,
+                          'Enviando banner',
+                          'photos',
+                          coletivoBanner.file,
+                          true,
+                          coletivoPhoto ? 50 : 0,
+                          97,
+                        )
                       : undefined;
                     progress('Criando coletivo…', 97);
                     const coletivo = {
@@ -1097,8 +1131,8 @@ export function CreateSheets() {
               }}
             >
               <p className="muted empty-note">
-                Você só pode criar 1 coletivo, atrelado à sua conta — escolha bem o nome.
-                Participar de outros coletivos continua liberado.
+                Você só pode criar 1 coletivo, atrelado à sua conta — escolha bem o nome. Participar
+                de outros coletivos continua liberado.
               </p>
               <div className="upload-field">
                 <span>Foto do coletivo</span>
@@ -1152,11 +1186,7 @@ export function CreateSheets() {
                   placeholder="Qual é a missão do coletivo?"
                 />
               </label>
-                <button
-                type="submit"
-                className="btn btn--primary btn--block"
-                disabled={submitting}
-              >
+              <button type="submit" className="btn btn--primary btn--block" disabled={submitting}>
                 {submitting ? 'Criando…' : 'Criar coletivo'}
               </button>
             </form>

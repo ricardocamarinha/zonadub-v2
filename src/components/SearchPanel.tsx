@@ -4,6 +4,8 @@ import { normalizeSearch } from '../lib/format';
 import type { Coletivo, Post, UserProfile } from '../types';
 import { Avatar, ColetivoAvatar } from './Avatar';
 import { SearchIcon, XIcon } from './icons';
+import { VertenteChip, VertenteFilter } from './Vertente';
+import type { Vertente } from '../lib/vertentes';
 
 const HISTORY_KEY = 'zonadub-search-history';
 // Busca geral só por perfil, tune e coletivos.
@@ -139,6 +141,7 @@ export function HeaderSearch() {
   const { users, posts, coletivos, me, blocked, setTab, openProfile, openColetivo, goToPost } =
     useApp();
   const [query, setQuery] = useState('');
+  const [vertente, setVertente] = useState<Vertente | null>(null);
   const [open, setOpen] = useState(false);
   const [focused, setFocused] = useState(false);
   const [history, setHistory] = useState<RecentItem[]>(loadHistory);
@@ -171,28 +174,32 @@ export function HeaderSearch() {
   const q = normalizeSearch(query);
 
   const results = useMemo(() => {
-    if (!q) return null;
-    const matches = (text: string) => normalizeSearch(text).includes(q);
+    if (!q && !vertente) return null;
+    const matches = (text: string) => !q || normalizeSearch(text).includes(q);
 
-    const people = Object.values(users)
-      .filter(
-        (u) => u.username && !blocked.has(u.uid) && matches(`${u.name} @${u.username} ${u.bio}`),
-      )
-      .slice(0, 5);
+    const people = q
+      ? Object.values(users)
+          .filter(
+            (u) =>
+              u.username && !blocked.has(u.uid) && matches(`${u.name} @${u.username} ${u.bio}`),
+          )
+          .slice(0, 5)
+      : [];
 
     const tunes = posts
       .filter((post) => {
         if (post.kind !== 'tune' || !post.tune || blocked.has(post.authorUid)) return false;
+        if (vertente && post.tune.vertente !== vertente) return false;
         const author = users[post.authorUid];
         return matches(
-          `${post.tune.title} ${post.tune.artist} ${author ? `${author.name} @${author.username}` : ''}`,
+          `${post.tune.title} ${post.tune.artist} ${post.tune.vertente ?? ''} ${author ? `${author.name} @${author.username}` : ''}`,
         );
       })
       .slice(0, 6);
 
-    const foundColetivos = coletivos
-      .filter((c) => matches(`${c.name} ${c.description}`))
-      .slice(0, 5);
+    const foundColetivos = q
+      ? coletivos.filter((c) => matches(`${c.name} ${c.description}`)).slice(0, 5)
+      : [];
 
     return {
       people,
@@ -200,7 +207,7 @@ export function HeaderSearch() {
       foundColetivos,
       total: people.length + tunes.length + foundColetivos.length,
     };
-  }, [q, users, posts, coletivos, blocked]);
+  }, [q, vertente, users, posts, coletivos, blocked]);
 
   // Snapshots dos recentes, um por tipo de resultado.
   const profileRecent = (user: UserProfile): RecentItem => ({
@@ -286,6 +293,7 @@ export function HeaderSearch() {
   const close = () => {
     setOpen(false);
     setQuery('');
+    setVertente(null);
     inputRef.current?.blur();
   };
 
@@ -304,7 +312,7 @@ export function HeaderSearch() {
     });
   };
 
-  const showPanel = open && (q !== '' || recents.length > 0);
+  const showPanel = open;
 
   return (
     <div className="header-search" ref={containerRef}>
@@ -348,7 +356,8 @@ export function HeaderSearch() {
       {showPanel && (
         <div className="search-dropdown" role="dialog" aria-label="Pesquisa geral">
           <div className="search-results">
-            {!q && recents.length > 0 && (
+            <VertenteFilter value={vertente} onChange={setVertente} />
+            {!q && !vertente && recents.length > 0 && (
               <section aria-label="Pesquisas recentes">
                 <h2 className="section-label">Recentes</h2>
                 {recents.map(({ item, navigate }) => (
@@ -407,7 +416,11 @@ export function HeaderSearch() {
               </section>
             )}
             {results && results.total === 0 && (
-              <p className="muted empty-note">Nada encontrado para “{query.trim()}”.</p>
+              <p className="muted empty-note">
+                {vertente && !q
+                  ? `Nenhuma tune de ${vertente} ainda. Toca na vertente de novo pra ver todas.`
+                  : `Nada encontrado para “${query.trim()}”.`}
+              </p>
             )}
 
             {results && results.people.length > 0 && (
@@ -460,9 +473,12 @@ export function HeaderSearch() {
                         />
                       )}
                       <span className="list-row-main">
-                        <strong className="search-snippet">
-                          {post.tune ? `${post.tune.title} — ${post.tune.artist}` : 'Tune'}
-                        </strong>
+                        <span className="tune-title-row">
+                          <VertenteChip vertente={post.tune?.vertente} />
+                          <strong className="search-snippet">
+                            {post.tune ? `${post.tune.title} — ${post.tune.artist}` : 'Tune'}
+                          </strong>
+                        </span>
                         <small>
                           Tune{author ? ` • @${author.username}` : ''} • {post.createdLabel}
                         </small>

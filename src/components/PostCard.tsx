@@ -10,6 +10,8 @@ import { coletivoRoleLabel } from '../lib/coletivoRoles';
 import { uploadMedia, uploadLimitError } from '../lib/upload';
 import { SharedFlyerCard } from './FlyerCard';
 import { PlaylistCard } from './PlaylistUI';
+import { VertenteChip, VertentePicker } from './Vertente';
+import { asVertente, type Vertente } from '../lib/vertentes';
 import {
   BookmarkIcon,
   CommentIcon,
@@ -134,7 +136,10 @@ export function TuneMiniPlayer({ tune }: { tune: Tune }) {
         <DiscIcon size={30} />
       </div>
       <div className="tune-info">
-        <strong>{tune.title}</strong>
+        <span className="tune-title-row">
+          <VertenteChip vertente={tune.vertente} />
+          <strong>{tune.title}</strong>
+        </span>
         <input
           type="range"
           className="tune-seek"
@@ -211,6 +216,8 @@ export const PostCard = memo(function PostCard({
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const [editText, setEditText] = useState('');
+  const [editTitle, setEditTitle] = useState('');
+  const [editVertente, setEditVertente] = useState<Vertente | null>(null);
   const [editCover, setEditCover] = useState<{ file: File; url: string } | null>(null);
   const [editSaving, setEditSaving] = useState(false);
   const editCoverInputRef = useRef<HTMLInputElement | null>(null);
@@ -406,6 +413,8 @@ export const PostCard = memo(function PostCard({
                       onClick={() => {
                         setOptionsOpen(false);
                         setEditText(post.text);
+                        setEditTitle(post.tune?.title ?? '');
+                        setEditVertente(asVertente(post.tune?.vertente) ?? null);
                         setEditCover(null);
                         setEditOpen(true);
                       }}
@@ -584,7 +593,12 @@ export const PostCard = memo(function PostCard({
                       setPublishing({ label: 'Enviando capa', percent }),
                     )
                   : undefined;
-                editPost(post.id, { text: editText.trim(), tuneCoverUrl });
+                editPost(post.id, {
+                  text: editText.trim(),
+                  tuneCoverUrl,
+                  tuneTitle: post.tune ? editTitle.trim() || post.tune.title : undefined,
+                  tuneVertente: post.tune ? editVertente : undefined,
+                });
                 if (editCover) URL.revokeObjectURL(editCover.url);
                 setEditCover(null);
                 setEditOpen(false);
@@ -640,6 +654,15 @@ export const PostCard = memo(function PostCard({
                   }}
                 />
               </div>
+            )}
+            {post.kind === 'tune' && post.tune && (
+              <>
+                <label>
+                  Nome da tune
+                  <input value={editTitle} onChange={(e) => setEditTitle(e.target.value)} />
+                </label>
+                <VertentePicker value={editVertente} onChange={setEditVertente} />
+              </>
             )}
             <label>
               Legenda

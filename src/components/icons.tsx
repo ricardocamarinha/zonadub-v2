@@ -210,6 +210,7 @@ export const LockIcon = base(
 );
 export const XIcon = base(<path d="M18 6 6 18M6 6l12 12" />);
 export const ChevronLeftIcon = base(<path d="m15 18-6-6 6-6" />);
+export const ChevronDownIcon = base(<path d="m6 9 6 6 6-6" />);
 export const ChartIcon = base(<path d="M3 3v18h18M8 17v-6m5 6V7m5 10v-3" />);
 export const ShieldIcon = base(<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z" />);
 export const StoreIcon = base(
