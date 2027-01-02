@@ -1267,6 +1267,88 @@ button.list-row:hover,
   color: var(--muted);
   font-size: 0.88rem;
 }
+/* Vertente da tune: chip com background antes do título. */
+.tune-title-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+.tune-title-row strong {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.vertente-chip {
+  flex: none;
+  background: color-mix(in srgb, var(--green) 22%, var(--surface-2));
+  color: var(--text);
+  border-radius: 7px;
+  padding: 2px 7px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+/* Seletor de vertente ao postar/editar tune. */
+.vertente-picker-btn {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  background: var(--input);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 11px 12px;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.vertente-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-top: 8px;
+}
+.vertente-option,
+.vertente-filter-chip {
+  background: var(--surface-2);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  padding: 7px 11px;
+  font: inherit;
+  font-size: 0.85rem;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.vertente-option.is-selected,
+.vertente-filter-chip.is-selected {
+  background: var(--green);
+  border-color: var(--green);
+  color: #08130b;
+  font-weight: 700;
+}
+/* Filtro de vertentes abaixo da pesquisa de tune: fileira rolável. */
+.vertente-filter {
+  display: flex;
+  gap: 7px;
+  overflow-x: auto;
+  padding: 2px 0 6px;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+.vertente-filter::-webkit-scrollbar {
+  display: none;
+}
+.vertente-filter-chip {
+  flex: none;
+  padding: 6px 10px;
+  font-size: 0.8rem;
+}
 .tune-progress {
   height: 5px;
   border-radius: 99px;
