@@ -4903,3 +4903,48 @@ html[data-theme='dark'] .zd-tiles-light .leaflet-tile {
 .shared-post-author strong {
   color: var(--green);
 }
+
+/* ---------- Folha inteira, sem corte (editar publicação e análogas) ----------
+   A folha genérica agora nasce em portal no <body> (Sheet.tsx): dentro do
+   post, o content-visibility prendia o fixed e ela abria cortada, com a
+   barra inferior por cima do feed. Aqui ela fica inteira dentro da área
+   visível, acima da barra inferior, rolando por dentro. */
+.overlay {
+  padding: calc(12px + env(safe-area-inset-top)) 12px
+    calc(86px + env(safe-area-inset-bottom));
+}
+.sheet {
+  width: min(560px, 100%);
+  max-height: 100%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  background: var(--surface);
+  backdrop-filter: none;
+  border: 1px solid var(--border);
+  border-radius: 24px;
+  padding: 0 18px 20px;
+  box-shadow: var(--shadow);
+}
+.sheet-header {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  background: var(--surface);
+  padding-top: 16px;
+}
+.sheet-body {
+  min-width: 0;
+}
+/* Menu do perfil alheio e foto grande: nunca passam da tela. */
+.profile-menu-card {
+  max-height: calc(100dvh - 96px - env(safe-area-inset-top));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: var(--surface);
+  backdrop-filter: none;
+}
+.photo-viewer-content {
+  max-height: calc(100dvh - 40px);
+  overflow-y: auto;
+}
